@@ -94,12 +94,15 @@ class MonthlyQuoteCacheServiceTest {
     @DisplayName("Should populate cache on miss and calculate technical indicators")
     void shouldPopulateCacheOnMiss() {
         String ticker = "0050";
-        LocalDateTime start = LocalDateTime.of(2026, 1, 1, 0, 0);
-        LocalDateTime end = LocalDateTime.of(2026, 2, 28, 23, 59, 59);
+        YearMonth month1 = YearMonth.now().minusMonths(3);
+        YearMonth month2 = YearMonth.now().minusMonths(2);
+        LocalDateTime start = month1.atDay(1).atStartOfDay();
+        LocalDateTime end = month2.atEndOfMonth().atTime(23, 59, 59);
 
-        // Generate 30 quotes in 2026-01 and 20 quotes in 2026-02
+        // Generate quotes in month1 (full month, >= 28 days) and 20 quotes in month2
+        int month1Days = month1.lengthOfMonth();
         List<MarketDailyQuote> dbQuotes = new ArrayList<>();
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0; i < month1Days; i++) {
             MarketDailyQuote q = new MarketDailyQuote(UUID.randomUUID(), null, null, ticker,
                     start.plusDays(i), new BigDecimal("100"), new BigDecimal("105"),
                     new BigDecimal("99"), new BigDecimal("100"), 1000L, new BigDecimal("100000"));
@@ -107,39 +110,40 @@ class MonthlyQuoteCacheServiceTest {
         }
         for (int i = 0; i < 20; i++) {
             MarketDailyQuote q = new MarketDailyQuote(UUID.randomUUID(), null, null, ticker,
-                    LocalDateTime.of(2026, 2, 1, 0, 0).plusDays(i), new BigDecimal("102"), new BigDecimal("106"),
+                    month2.atDay(1).atStartOfDay().plusDays(i), new BigDecimal("102"), new BigDecimal("106"),
                     new BigDecimal("101"), new BigDecimal("105"), 1000L, new BigDecimal("105000"));
             dbQuotes.add(q);
         }
+        int expectedTotal = month1Days + 20;
 
         when(quoteRepository.findByTickerAndTradeDateBetweenOrderByTradeDateAsc(eq(ticker), any(), any()))
                 .thenReturn(Flux.fromIterable(dbQuotes));
 
         // First call: Cache Miss
         StepVerifier.create(cacheService.getQuoteTimeSeries(ticker, start, end))
-                .expectNextCount(50)
+                .expectNextCount(expectedTotal)
                 .verifyComplete();
 
         // Verify items were cached by month
-        MonthlyQuoteCacheEntry entryJan = cacheService.getEntry(ticker, YearMonth.of(2026, 1));
-        MonthlyQuoteCacheEntry entryFeb = cacheService.getEntry(ticker, YearMonth.of(2026, 2));
+        MonthlyQuoteCacheEntry entry1 = cacheService.getEntry(ticker, month1);
+        MonthlyQuoteCacheEntry entry2 = cacheService.getEntry(ticker, month2);
 
-        assertThat(entryJan).isNotNull();
-        assertThat(entryJan.getQuotes()).hasSize(30);
-        // The 20th quote onwards in Jan should have MA20 populated
-        assertThat(entryJan.getQuotes().get(19).getMa20()).isNotNull();
+        assertThat(entry1).isNotNull();
+        assertThat(entry1.getQuotes()).hasSize(month1Days);
+        // The 20th quote onwards in month1 should have MA20 populated
+        assertThat(entry1.getQuotes().get(19).getMa20()).isNotNull();
 
-        assertThat(entryFeb).isNotNull();
-        assertThat(entryFeb.getQuotes()).hasSize(20);
+        assertThat(entry2).isNotNull();
+        assertThat(entry2.getQuotes()).hasSize(20);
 
-        // Verify warmup lookback months (e.g. 2025-01) were NOT stored into cache
-        assertThat(cacheService.getEntry(ticker, YearMonth.of(2025, 1))).isNull();
+        // Verify warmup lookback months (1 year before month1) were NOT stored into cache
+        assertThat(cacheService.getEntry(ticker, month1.minusYears(1))).isNull();
 
         // Second call: Cache Hit (Repository should NOT be queried again for lookback)
         reset(quoteRepository);
 
         StepVerifier.create(cacheService.getQuoteTimeSeries(ticker, start, end))
-                .expectNextCount(50)
+                .expectNextCount(expectedTotal)
                 .verifyComplete();
 
         verify(quoteRepository, never()).findByTickerAndTradeDateBetweenOrderByTradeDateAsc(any(), any(), any());
@@ -194,34 +198,37 @@ class MonthlyQuoteCacheServiceTest {
     @DisplayName("Should slice precisely on start and end dates across multiple months")
     void shouldSliceBoundariesPrecisely() {
         String ticker = "0050";
-        LocalDateTime start = LocalDateTime.of(2026, 1, 15, 0, 0);
-        LocalDateTime end = LocalDateTime.of(2026, 2, 10, 23, 59, 59);
+        YearMonth month1 = YearMonth.now().minusMonths(3);
+        YearMonth month2 = YearMonth.now().minusMonths(2);
+        int month1Days = month1.lengthOfMonth();
+        int month2Days = month2.lengthOfMonth();
 
-        List<MarketDailyQuote> janQuotes = new ArrayList<>();
-        for (int day = 1; day <= 31; day++) {
-            janQuotes.add(new MarketDailyQuote(UUID.randomUUID(), null, null, ticker,
-                    LocalDateTime.of(2026, 1, day, 12, 0), new BigDecimal("100"), new BigDecimal("101"),
+        LocalDateTime start = month1.atDay(15).atStartOfDay();
+        LocalDateTime end = month2.atDay(10).atTime(23, 59, 59);
+
+        List<MarketDailyQuote> month1Quotes = new ArrayList<>();
+        for (int day = 1; day <= month1Days; day++) {
+            month1Quotes.add(new MarketDailyQuote(UUID.randomUUID(), null, null, ticker,
+                    month1.atDay(day).atTime(12, 0), new BigDecimal("100"), new BigDecimal("101"),
                     new BigDecimal("99"), new BigDecimal("100"), 1000L, new BigDecimal("100000")));
         }
-        List<MarketDailyQuote> febQuotes = new ArrayList<>();
-        for (int day = 1; day <= 28; day++) {
-            febQuotes.add(new MarketDailyQuote(UUID.randomUUID(), null, null, ticker,
-                    LocalDateTime.of(2026, 2, day, 12, 0), new BigDecimal("100"), new BigDecimal("101"),
+        List<MarketDailyQuote> month2Quotes = new ArrayList<>();
+        for (int day = 1; day <= month2Days; day++) {
+            month2Quotes.add(new MarketDailyQuote(UUID.randomUUID(), null, null, ticker,
+                    month2.atDay(day).atTime(12, 0), new BigDecimal("100"), new BigDecimal("101"),
                     new BigDecimal("99"), new BigDecimal("100"), 1000L, new BigDecimal("100000")));
         }
 
-        // Cache Jan and Feb entries
-        cache.put(cacheService.buildCacheKey(ticker, YearMonth.of(2026, 1)),
-                new MonthlyQuoteCacheEntry(ticker, "2026-01", LocalDateTime.of(2026, 1, 31, 12, 0), janQuotes));
-        cache.put(cacheService.buildCacheKey(ticker, YearMonth.of(2026, 2)),
-                new MonthlyQuoteCacheEntry(ticker, "2026-02", LocalDateTime.of(2026, 2, 28, 12, 0), febQuotes));
+        // Cache month1 and month2 entries
+        cache.put(cacheService.buildCacheKey(ticker, month1),
+                new MonthlyQuoteCacheEntry(ticker, month1.toString(), month1.atEndOfMonth().atTime(12, 0), month1Quotes));
+        cache.put(cacheService.buildCacheKey(ticker, month2),
+                new MonthlyQuoteCacheEntry(ticker, month2.toString(), month2.atEndOfMonth().atTime(12, 0), month2Quotes));
 
-        // Request jan 15 to feb 10:
-        // Jan days 15..31 = 17 days
-        // Feb days 1..10 = 10 days
-        // Total = 27 days
+        // Request month1 day 15..end + month2 day 1..10
+        int expectedCount = (month1Days - 15 + 1) + 10;
         StepVerifier.create(cacheService.getQuoteTimeSeries(ticker, start, end))
-                .expectNextCount(27)
+                .expectNextCount(expectedCount)
                 .verifyComplete();
     }
 
@@ -300,20 +307,21 @@ class MonthlyQuoteCacheServiceTest {
     @DisplayName("Should adjust historical quotes for stock split on cache miss (e.g. 0052 1:7 split)")
     void shouldAdjustQuotesForSplitsWhenPopulatingCacheOnMiss() {
         String ticker = "0052";
-        LocalDateTime start = LocalDateTime.of(2025, 11, 1, 0, 0);
-        LocalDateTime end = LocalDateTime.of(2025, 11, 30, 23, 59, 59);
+        YearMonth targetYm = YearMonth.now().minusMonths(2);
+        LocalDateTime start = targetYm.atDay(1).atStartOfDay();
+        LocalDateTime end = targetYm.atEndOfMonth().atTime(23, 59, 59);
 
-        // Raw quotes: 2025-11-10 (before split, close 350.00), 2025-11-17 (on split, close 50.00)
+        // Raw quotes: day 10 (before split, close 350.00), day 17 (on split, close 50.00)
         MarketDailyQuote rawQuote1 = new MarketDailyQuote(UUID.randomUUID(), null, null, ticker,
-                LocalDateTime.of(2025, 11, 10, 0, 0), new BigDecimal("345.0000"), new BigDecimal("355.0000"),
+                targetYm.atDay(10).atStartOfDay(), new BigDecimal("345.0000"), new BigDecimal("355.0000"),
                 new BigDecimal("340.0000"), new BigDecimal("350.0000"), 1000L, new BigDecimal("350000"));
         MarketDailyQuote rawQuote2 = new MarketDailyQuote(UUID.randomUUID(), null, null, ticker,
-                LocalDateTime.of(2025, 11, 17, 0, 0), new BigDecimal("49.5000"), new BigDecimal("51.0000"),
+                targetYm.atDay(17).atStartOfDay(), new BigDecimal("49.5000"), new BigDecimal("51.0000"),
                 new BigDecimal("49.0000"), new BigDecimal("50.0000"), 7000L, new BigDecimal("350000"));
 
         CorporateAction split = new CorporateAction(
                 UUID.randomUUID(), null, ticker, CorporateActionType.SPLIT,
-                LocalDateTime.of(2025, 11, 17, 0, 0), 7, 1
+                targetYm.atDay(17).atStartOfDay(), 7, 1
         );
 
         when(quoteRepository.findByTickerAndTradeDateBetweenOrderByTradeDateAsc(eq(ticker), any(), any()))
@@ -337,7 +345,7 @@ class MonthlyQuoteCacheServiceTest {
         assertThat(adjustedQuote2.getClosePrice()).isEqualByComparingTo(new BigDecimal("50.0000"));
 
         // Verify cache also stored the split-adjusted quotes
-        MonthlyQuoteCacheEntry cachedEntry = cacheService.getEntry(ticker, YearMonth.of(2025, 11));
+        MonthlyQuoteCacheEntry cachedEntry = cacheService.getEntry(ticker, targetYm);
         assertThat(cachedEntry).isNotNull();
         assertThat(cachedEntry.getQuotes().get(0).getClosePrice()).isEqualByComparingTo(new BigDecimal("50.0000"));
     }
@@ -345,19 +353,21 @@ class MonthlyQuoteCacheServiceTest {
     @Test
     @DisplayName("Should evict all cache chunks for a specific ticker")
     void shouldEvictAllKeysForSpecificTicker() {
-        cache.put("0050:2026-01", MonthlyQuoteCacheEntry.builder().ticker("0050").yearMonth("2026-01").quotes(List.of()).build());
-        cache.put("0050:2026-02", MonthlyQuoteCacheEntry.builder().ticker("0050").yearMonth("2026-02").quotes(List.of()).build());
-        cache.put("0052:2026-01", MonthlyQuoteCacheEntry.builder().ticker("0052").yearMonth("2026-01").quotes(List.of()).build());
+        YearMonth ym1 = YearMonth.now().minusMonths(2);
+        YearMonth ym2 = YearMonth.now().minusMonths(1);
+        cache.put(cacheService.buildCacheKey("0050", ym1), MonthlyQuoteCacheEntry.builder().ticker("0050").yearMonth(ym1.toString()).quotes(List.of()).build());
+        cache.put(cacheService.buildCacheKey("0050", ym2), MonthlyQuoteCacheEntry.builder().ticker("0050").yearMonth(ym2.toString()).quotes(List.of()).build());
+        cache.put(cacheService.buildCacheKey("0052", ym1), MonthlyQuoteCacheEntry.builder().ticker("0052").yearMonth(ym1.toString()).quotes(List.of()).build());
 
-        assertThat(cacheService.getEntry("0050", YearMonth.of(2026, 1))).isNotNull();
-        assertThat(cacheService.getEntry("0050", YearMonth.of(2026, 2))).isNotNull();
-        assertThat(cacheService.getEntry("0052", YearMonth.of(2026, 1))).isNotNull();
+        assertThat(cacheService.getEntry("0050", ym1)).isNotNull();
+        assertThat(cacheService.getEntry("0050", ym2)).isNotNull();
+        assertThat(cacheService.getEntry("0052", ym1)).isNotNull();
 
         cacheService.evictTicker("0050");
 
-        assertThat(cacheService.getEntry("0050", YearMonth.of(2026, 1))).isNull();
-        assertThat(cacheService.getEntry("0050", YearMonth.of(2026, 2))).isNull();
-        assertThat(cacheService.getEntry("0052", YearMonth.of(2026, 1))).isNotNull();
+        assertThat(cacheService.getEntry("0050", ym1)).isNull();
+        assertThat(cacheService.getEntry("0050", ym2)).isNull();
+        assertThat(cacheService.getEntry("0052", ym1)).isNotNull();
     }
 
     @Test
