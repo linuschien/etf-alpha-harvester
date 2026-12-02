@@ -398,4 +398,61 @@ class YahooFinanceClientTest {
         reactor.test.StepVerifier.create(mockClient.fetchHistoricalQuotes("^VXN", "5d"))
                 .verifyComplete();
     }
+
+    @Test
+    @DisplayName("Should filter out zero-volume synthetic candles for Taiwan ETFs (typhoon, suspension, untraded) without affecting indices")
+    void shouldFilterOutZeroVolumeCandlesForTaiwanEtfsOnly() {
+        String json = """
+        {
+          "chart": {
+            "result": [
+              {
+                "meta": { "exchangeTimezoneName": "Asia/Taipei" },
+                "timestamp": [1794272400, 1794358800, 1794877200],
+                "indicators": {
+                  "quote": [
+                    {
+                      "open": [23.52, 23.56, 23.00],
+                      "high": [23.60, 23.56, 23.19],
+                      "low": [23.45, 23.56, 22.93],
+                      "close": [23.56, 23.56, 23.10],
+                      "volume": [26408555, 0, 31324108]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+        WebClient mockWebClient = org.mockito.Mockito.mock(WebClient.class);
+        WebClient.RequestHeadersUriSpec uriSpec = org.mockito.Mockito.mock(WebClient.RequestHeadersUriSpec.class);
+        WebClient.RequestHeadersSpec headersSpec = org.mockito.Mockito.mock(WebClient.RequestHeadersSpec.class);
+        WebClient.ResponseSpec responseSpec = org.mockito.Mockito.mock(WebClient.ResponseSpec.class);
+
+        org.mockito.Mockito.when(mockWebClient.get()).thenReturn(uriSpec);
+        org.mockito.Mockito.when(uriSpec.uri(org.mockito.ArgumentMatchers.anyString())).thenReturn(headersSpec);
+        org.mockito.Mockito.when(headersSpec.retrieve()).thenReturn(responseSpec);
+        org.mockito.Mockito.when(responseSpec.bodyToMono(String.class)).thenReturn(reactor.core.publisher.Mono.just(json));
+
+        YahooFinanceClient mockClient = new YahooFinanceClient(mockWebClient, objectMapper);
+
+        // Taiwan ETF must drop the middle zero-volume candle (leaving 2 traded days)
+        reactor.test.StepVerifier.create(mockClient.fetchTaiwanEtfHistoricalQuotes("00662", "1mo"))
+                .assertNext(q -> {
+                    assertThat(q.getTicker()).isEqualTo("00662");
+                    assertThat(q.getVolumeShares()).isEqualTo(26408555L);
+                })
+                .assertNext(q -> {
+                    assertThat(q.getTicker()).isEqualTo("00662");
+                    assertThat(q.getVolumeShares()).isEqualTo(31324108L);
+                })
+                .verifyComplete();
+
+        // Benchmark index (e.g. ^VXN) via fetchHistoricalQuotes must keep zero-volume entries (all 3)
+        reactor.test.StepVerifier.create(mockClient.fetchHistoricalQuotes("^VXN", "1mo"))
+                .expectNextCount(3)
+                .verifyComplete();
+    }
 }

@@ -1,6 +1,6 @@
 # ETF Alpha Harvester — Known Issues & TODO 清單
 
-最後更新日期：2026-11-25
+最後更新日期：2026-12-02
 
 ---
 
@@ -9,7 +9,7 @@
 | # | 端別 | 嚴重度 | 議題名稱 | 觸發條件 / 現象 | 對系統的影響（副作用） | 目前狀態 |
 | :-: | :-: | :-: | :--- | :--- | :--- | :-: |
 | **1** | 後端 | 🔴 **高** | **月中新掛牌 ETF 觸發 Foreign Key 崩潰** | 月中新上市 ETF（如 `009831`、`009833`）已出現在證交所收盤報價 API，但尚未同步進 `global_asset_metadata` 表 | `upsertDailyQuote` 寫入新代號時拋出 `CONSTRAINT_54` FK 例外，**腰斬後續所有櫃買債券 ETF（如 `00679B`）的報價寫入**，且 Watermark 卡在 `FAILED` | **✅ 已修復**<br>*(2026-11-20)* |
-| **2** | 後端 | 🟢 **低** | **突發颱風假 (`7/10`, `10/23`) 產生 ETF `vol=0` 平盤日 K** | 突發休市隔天觸發 `hasGap` 去 Yahoo 回補，Yahoo 對 ETF 回傳平盤 `vol=0`（`^TWII` 無資料） | `R`、`R²`、`MOM`、`KER`、`MDD`、`YTM` **零誤差**；`Vol 90d`、`Sharpe`、`30d 成交額` 影響 `< 1%` 且隨視窗推進自動消失 | **保留觀察** |
+| **2** | 後端 | 🟢 **低** | **無交易日／停牌／零成交產生 ETF `vol=0` 假平盤日 K** | 1. 突發颱風假無交易（`7/10`, `10/23`）<br>2. 分割前短暫暫停交易（如 `00662` `11/11~11/16`）<br>3. 冷門標的當日零成交或已下市 | 每日 5d fallback 與 `14d` 回補會從 Yahoo 寫入 `vol=0` 平盤假 K 線（且每日對已下市／無交易標的白打 Yahoo API） | **✅ 已修復**<br>*(2026-12-02)* |
 | **3** | 後端 | 🟢 **低** | **Yahoo 配息 `payment_date` 為推估值 & 指數 `volume` 單位不一** | Yahoo API 不提供配息發放日（原用 `exDate + 30d` 易落於週末）；各國指數 `volume` 單位不一或恆為 `0` | 改用 `exDate + 28d`（4 週，永不落週末且覆蓋 92.7% 真實發放日）＋前端標註「預計發放 (估)」；指數 `volume` 系統未讀取採 Won't Fix | **✅ 已結案**<br>*(2026-11-25)* |
 | **4** | 後端 | 🟢 **低** | **月中 ETF 分割若在收錄前先點開 UI 抽屜，會使 Ehcache 錯過 Path 3 重刷** | ETF 於月中（如 `10/08`）分割，但 `DIVIDENDS_AND_SPLITS` 要到下月初（`11/01`）才同步進 DB；若在 `10/08 ~ 10/31` 空窗期先點開該 ETF 的 K 線抽屜，`cacheDate` 會推進至 `> splitDate` | **對每月 ETF 評選排行榜、總經 200MA、逢低加碼雷達 0 影響**（皆直接讀 DB 運算）；僅影響該檔 ETF 在 UI 抽屜的 K 線與均線圖快取（因 `cacheDate < splitDate` 不再成立而未觸發 Path 3 全量重刷） | **保留備忘** |
 
@@ -31,16 +31,17 @@
 
 ---
 
-### 2. [後端 🟢 低] 突發颱風假 (`7/10`, `10/23`) 產生 ETF `vol=0` 平盤日 K
+### 2. [後端 🟢 低] 無交易日／停牌／零成交產生 ETF `vol=0` 假平盤日 K — ✅ 已修復 (2026-12-02)
 - **相關檔案與行號**：
-  - [`SyncRangeUtil.resolveSyncWindow()`](engineers/03-implementations/backend/src/main/java/com/alphaharvester/application/util/SyncRangeUtil.java#L49-L78)
-  - [`YahooFinanceClient.fetchTaiwanEtfHistoricalQuotes()`](engineers/03-implementations/backend/src/main/java/com/alphaharvester/adapter/out/external/YahooFinanceClient.java#L153-L165)
-- **詳細原因與影響評估**：
-  - 颱風假休市當天證交所/櫃買無報價，隔天觸發 `hasGap` 向 Yahoo Finance 回補時，Yahoo 會對台股 ETF 回傳 `close = 前日收盤價, volume = 0, trade_value_twd = 0` 的平盤 K 棒（但大盤 `^TWII` 無該日資料）。
-  - 因 `alignReturnSeries` 取交集對齊日期，`R` 與 `R²` 零誤差；`MOM`、`KER`、`MDD`、`YTM` 亦零誤差；僅 `Vol 90d`、`Sharpe` 與 `30d 成交額中位數` 受單日 `0` 值微幅影響（`< 1%`），且隨滾動視窗推進自動消退。
-- **預計修復方向（待有突發休市時驗證）**：
-  - 在 `YahooFinanceClient.fetchTaiwanEtfHistoricalQuotes` 串流加上 `.filter(q -> q.getVolumeShares() != null && q.getVolumeShares() > 0)`。
-  - ⚠️ **注意**：不可加在底層共用的 `fetchHistoricalQuotes`，因為大盤與恐慌指數（`^VIX`、`^VXN`、`^MOVE`）在 Yahoo Finance 的 `volume` 恆為 `0`。
+  - [`YahooFinanceClient.fetchTaiwanEtfHistoricalQuotes()`](engineers/03-implementations/backend/src/main/java/com/alphaharvester/adapter/out/external/YahooFinanceClient.java#L139-L152)
+  - [`CompositeExternalMarketDataAdapter.fetchTaiwanEtfDailyQuotes()`](engineers/03-implementations/backend/src/main/java/com/alphaharvester/adapter/out/external/CompositeExternalMarketDataAdapter.java#L102-L127)
+- **詳細原因（三大場景）**：
+  1. **突發颱風假無交易**（如 `7/10`、`10/23`）：隔天觸發 `hasGap` 向 Yahoo 回補時，Yahoo 對台股 ETF 回傳 `volume = 0` 的平盤假 K 棒。
+  2. **分割前短暫暫停交易**（如 `00662` `11/11 ~ 11/16`）：TWSE 無該日紀錄，觸發每日 Yahoo 5d fallback 或 `14d` 回補而寫入 `volume = 0` 假 K 棒。
+  3. **冷門零成交或已下市標的**：TWSE/TPEx 本身不回傳無成交紀錄，原每日 5d fallback 會反覆打 Yahoo API 並寫入 `volume = 0` 平盤假 K 線或退回前一日資料。
+- **實際修復內容**：
+  1. 於 `YahooFinanceClient.fetchTaiwanEtfHistoricalQuotes()` 加上 `.filter(q -> q.getVolumeShares() != null && q.getVolumeShares() > 0)`（僅限台股 ETF，不動底層 `fetchHistoricalQuotes`，故 `^VIX`、`^VXN`、`^MOVE` 等指數不受影響）。
+  2. 移除 `CompositeExternalMarketDataAdapter.fetchTaiwanEtfDailyQuotes()` 的每日 Yahoo 5d fallback（改保留 `WARN` log 記錄當日無官方報價之標的），並刪除已無呼叫點的 `YahooFinanceClient.fetchTaiwanEtfQuote()`；若遇交易所整包 API 異常，由既有 Watermark `FAILED` → `14d` 回補機制兜底。
 
 ---
 

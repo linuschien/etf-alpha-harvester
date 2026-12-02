@@ -36,7 +36,6 @@ public class YahooFinanceClient {
 
     private static final Logger log = LoggerFactory.getLogger(YahooFinanceClient.class);
     private static final String YAHOO_CHART_BASE = "https://query1.finance.yahoo.com/v8/finance/chart/";
-    private static final String DEFAULT_RECENT_RANGE = "5d";
 
     private static final Retry RETRY_SPEC = Retry.backoff(3, Duration.ofSeconds(1))
             .maxBackoff(Duration.ofSeconds(4))
@@ -132,23 +131,9 @@ public class YahooFinanceClient {
     }
 
     /**
-     * Fallback to fetch Taiwan ETF quote from Yahoo Finance when TWSE/TPEx misses data.
-     * Uses smart bi-directional routing: tries {ticker}.TWO first for bond ETFs, {ticker}.TW first for equities.
-     */
-    public Mono<MarketDailyQuote> fetchTaiwanEtfQuote(String ticker) {
-        log.info("Attempting Yahoo Finance fallback quote fetch for ETF '{}'...", ticker);
-        return fetchTaiwanEtfHistoricalQuotes(ticker, DEFAULT_RECENT_RANGE).last()
-                .onErrorResume(e -> Mono.empty())
-                .doOnSuccess(q -> {
-                    if (q != null) {
-                        log.info("Successfully recovered ETF '{}' quote from Yahoo Finance fallback (close: {})", ticker, q.getClosePrice());
-                    }
-                });
-    }
-
-    /**
      * Multi-day historical backfill for Taiwan ETF from Yahoo Finance.
      * Uses smart bi-directional routing: tries {ticker}.TWO first for bond ETFs ('B'), {ticker}.TW first for equities.
+     * Filters out zero-volume synthetic candles (typhoon holidays, pre-split suspensions, or untraded days).
      */
     public Flux<MarketDailyQuote> fetchTaiwanEtfHistoricalQuotes(String ticker, String range) {
         log.info("Attempting Yahoo Finance historical backfill for ETF '{}' (range: {})...", ticker, range);
@@ -158,6 +143,7 @@ public class YahooFinanceClient {
 
         return fetchHistoricalQuotes(ticker + primarySuffix, range)
                 .switchIfEmpty(Flux.defer(() -> fetchHistoricalQuotes(ticker + fallbackSuffix, range)))
+                .filter(q -> q.getVolumeShares() != null && q.getVolumeShares() > 0)
                 .map(q -> {
                     q.setTicker(ticker);
                     return q;

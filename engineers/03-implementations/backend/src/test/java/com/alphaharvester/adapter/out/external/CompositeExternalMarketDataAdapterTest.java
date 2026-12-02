@@ -126,8 +126,8 @@ class CompositeExternalMarketDataAdapterTest {
     }
 
     @Test
-    @DisplayName("Should combine quotes and recover missing ETF from Yahoo Finance without daily NAV calls")
-    void shouldCombineQuotesAndRecoverMissingWithoutDailyNavCalls() {
+    @DisplayName("Should combine TWSE and TPEx quotes without Yahoo 5d fallback for untraded, suspended, or delisted ETFs")
+    void shouldCombineQuotesWithoutYahooFallbackOrDailyNavCalls() {
         LocalDateTime now = LocalDateTime.now();
         MarketDailyQuote twseQuote = new MarketDailyQuote(
                 null, null, null, "0050", now,
@@ -139,28 +139,22 @@ class CompositeExternalMarketDataAdapterTest {
                 new BigDecimal("30.0"), new BigDecimal("31.0"), new BigDecimal("29.5"),
                 new BigDecimal("30.5"), 500000L, new BigDecimal("15250000")
         );
-        MarketDailyQuote recovered006208 = new MarketDailyQuote(
-                null, null, null, "006208", now,
-                new BigDecimal("113.0"), new BigDecimal("115.0"), new BigDecimal("112.5"),
-                new BigDecimal("114.5"), 800000L, new BigDecimal("91600000")
-        );
 
         when(twseClient.fetchTwseDailyQuotes()).thenReturn(Flux.just(twseQuote));
         when(tpexClient.fetchTpexDailyQuotes()).thenReturn(Flux.just(tpexQuote));
-        when(yahooFinanceClient.fetchTaiwanEtfQuote("006208")).thenReturn(Mono.just(recovered006208));
 
-        // Pass monitored tickers: ["0050", "00679B", "006208"]
+        // 006208 is absent from TWSE/TPEx (e.g. suspended, delisted, or zero-volume today) -> should NOT trigger Yahoo fallback
         StepVerifier.create(adapter.fetchTaiwanEtfDailyQuotes(List.of("0050", "00679B", "006208")))
                 .assertNext(q -> {
                     assertThat(q.getTicker()).isEqualTo("0050");
                     assertThat(q.getClosePrice()).isEqualTo(new BigDecimal("188.0"));
                 })
                 .assertNext(q -> assertThat(q.getTicker()).isEqualTo("00679B"))
-                .assertNext(q -> assertThat(q.getTicker()).isEqualTo("006208")) // successfully recovered from Yahoo!
                 .verifyComplete();
 
-        // Verify twseClient.fetchMisNavData() is NOT called during daily quote processing
+        // Verify neither TWSE MIS NAV nor Yahoo historical backfill is called during daily quote processing
         verify(twseClient, never()).fetchMisNavData();
+        verify(yahooFinanceClient, never()).fetchTaiwanEtfHistoricalQuotes(anyString(), anyString());
     }
 
     @Test

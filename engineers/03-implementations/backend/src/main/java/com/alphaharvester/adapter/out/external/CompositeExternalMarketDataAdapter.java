@@ -103,37 +103,26 @@ public class CompositeExternalMarketDataAdapter implements ExternalMarketDataPor
         log.info("Fetching daily quotes for Taiwan ETFs from TWSE and TPEx...");
         Flux<MarketDailyQuote> twseQuotes = twseClient.fetchTwseDailyQuotes();
         Flux<MarketDailyQuote> tpexQuotes = tpexClient.fetchTpexDailyQuotes();
-        Flux<MarketDailyQuote> primaryQuotes = Flux.concat(twseQuotes, tpexQuotes);
 
-        Mono<List<MarketDailyQuote>> primaryListMono = primaryQuotes.collectList();
-
-        Mono<List<MarketDailyQuote>> fallbackQuotesMono = primaryListMono.flatMap(primaryList -> {
-            Set<String> acquiredTickers = new HashSet<>();
-            for (MarketDailyQuote q : primaryList) {
-                acquiredTickers.add(q.getTicker());
-            }
-
-            List<String> missingTickers = monitoredTickers != null ? monitoredTickers.stream()
-                    .filter(t -> !acquiredTickers.contains(t))
-                    .toList() : List.of();
-
-            if (!missingTickers.isEmpty()) {
-                log.warn("Detected {} monitored ETF(s) missing from TWSE/TPEx daily reports: {}. Recovering from Yahoo Finance...",
-                        missingTickers.size(), missingTickers);
-                return Flux.fromIterable(missingTickers)
-                        .flatMap(yahooFinanceClient::fetchTaiwanEtfQuote, 4)
-                        .collectList();
-            }
-            return Mono.just(List.of());
-        });
-
-        return primaryListMono
-                .flatMapMany(primaryList -> fallbackQuotesMono.flatMapMany(fallbackList ->
-                        Flux.concat(
-                                Flux.fromIterable(primaryList),
-                                Flux.fromIterable(fallbackList)
-                        )
-                ));
+        return Flux.concat(twseQuotes, tpexQuotes)
+                .collectList()
+                .doOnNext(primaryList -> {
+                    if (monitoredTickers == null || monitoredTickers.isEmpty()) {
+                        return;
+                    }
+                    Set<String> acquiredTickers = new HashSet<>();
+                    for (MarketDailyQuote q : primaryList) {
+                        acquiredTickers.add(q.getTicker());
+                    }
+                    List<String> missingTickers = monitoredTickers.stream()
+                            .filter(t -> !acquiredTickers.contains(t))
+                            .toList();
+                    if (!missingTickers.isEmpty()) {
+                        log.warn("Detected {} monitored ETF(s) missing from TWSE/TPEx daily reports: {}",
+                                missingTickers.size(), missingTickers);
+                    }
+                })
+                .flatMapMany(Flux::fromIterable);
     }
 
     @Override
