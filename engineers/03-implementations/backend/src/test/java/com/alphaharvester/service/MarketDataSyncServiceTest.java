@@ -642,4 +642,61 @@ class MarketDataSyncServiceTest {
                 })
                 .verifyComplete();
     }
+
+    @Test
+    @DisplayName("Should NOT overwrite existing authoritative TWSE/TPEx quote during Yahoo historical backfill")
+    void shouldNotOverwriteExistingQuoteDuringYahooBackfill() {
+        LocalDateTime now = LocalDateTime.of(2026, 11, 20, 14, 0);
+        LocalDateTime nov10 = LocalDateTime.of(2026, 11, 10, 0, 0);
+        LocalDateTime nov18 = LocalDateTime.of(2026, 11, 18, 0, 0);
+        UUID id662 = UUID.randomUUID();
+
+        GlobalAssetMetadata asset662 = new GlobalAssetMetadata(id662, "00662", "富邦NASDAQ", now.minusYears(5), null, 1, now, now, null);
+        asset662.setFundSizeTwd(new BigDecimal("50000000000"));
+        asset662.setNetAssetValue(new BigDecimal("22.5"));
+
+        // Authentic TWSE unadjusted quote already saved in DB on 11/10 (117.80)
+        MarketDailyQuote existingTwseNov10 = new MarketDailyQuote(UUID.randomUUID(), id662, null, "00662", nov10,
+                new BigDecimal("117.60"), new BigDecimal("118.00"), new BigDecimal("117.25"),
+                new BigDecimal("117.80"), 5281711L, new BigDecimal("622185555"));
+
+        // Yahoo backfill returns prematurely split-adjusted 11/10 (23.56) AND a genuinely missing 11/18 quote (22.98)
+        MarketDailyQuote yahooNov10PrematureSplit = new MarketDailyQuote(null, null, null, "00662", nov10,
+                new BigDecimal("23.52"), new BigDecimal("23.60"), new BigDecimal("23.45"),
+                new BigDecimal("23.56"), 26408555L, new BigDecimal("622185555"));
+        MarketDailyQuote yahooNov18Missing = new MarketDailyQuote(null, null, null, "00662", nov18,
+                new BigDecimal("23.20"), new BigDecimal("23.20"), new BigDecimal("22.87"),
+                new BigDecimal("22.98"), 18993079L, new BigDecimal("436460955"));
+
+        MarketDailyQuote todayNov20 = new MarketDailyQuote(null, null, null, "00662", now,
+                new BigDecimal("22.32"), new BigDecimal("22.40"), new BigDecimal("22.11"),
+                new BigDecimal("22.15"), 30224128L, new BigDecimal("669464435"));
+
+        DataFeedSyncWatermark failedWatermark = new DataFeedSyncWatermark(
+                UUID.randomUUID(), MarketDataSyncService.WATERMARK_TAIWAN_ETF_QUOTES,
+                now.minusDays(2), now.minusDays(2), 200, "FAILED", "Previous error", now.minusDays(2)
+        );
+        when(watermarkRepository.findByFeedName(MarketDataSyncService.WATERMARK_TAIWAN_ETF_QUOTES))
+                .thenReturn(Mono.just(failedWatermark));
+        when(metadataRepository.findAll()).thenReturn(Flux.just(asset662));
+        when(externalMarketDataPort.fetchTaiwanEtfDailyQuotes(any())).thenReturn(Flux.just(todayNov20));
+        when(externalMarketDataPort.fetchHistoricalQuotes(eq("00662"), anyString()))
+                .thenReturn(Flux.just(yahooNov10PrematureSplit, yahooNov18Missing));
+
+        when(quoteRepository.findByTickerAndTradeDate("00662", nov10)).thenReturn(Mono.just(existingTwseNov10));
+        when(quoteRepository.findByTickerAndTradeDate("00662", nov18)).thenReturn(Mono.empty());
+        when(quoteRepository.findByTickerAndTradeDate("00662", now.toLocalDate().atStartOfDay())).thenReturn(Mono.empty());
+        when(quoteRepository.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
+
+        MarketDataSyncRequest req = new MarketDataSyncRequest(SyncScope.QUOTES, false);
+
+        StepVerifier.create(syncService.syncMarketData(req))
+                .assertNext(res -> {
+                    assertThat(res.status()).isEqualTo("SUCCESS");
+                    assertThat(existingTwseNov10.getClosePrice()).isEqualByComparingTo(new BigDecimal("117.80"));
+                    verify(quoteRepository, never()).save(argThat(q -> nov10.equals(q.getTradeDate())));
+                    verify(quoteRepository).save(argThat(q -> nov18.equals(q.getTradeDate())));
+                })
+                .verifyComplete();
+    }
 }

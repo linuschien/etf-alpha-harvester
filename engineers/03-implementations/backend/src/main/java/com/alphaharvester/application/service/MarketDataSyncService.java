@@ -295,7 +295,7 @@ public class MarketDataSyncService implements MarketDataSyncUseCase {
                                 .collectList()
                                 .flatMapMany(tickers -> Flux.fromIterable(tickers)
                                         .flatMap(ticker -> externalMarketDataPort.fetchHistoricalQuotes(ticker, window.range()), 4)
-                                        .flatMap(this::upsertDailyQuote));
+                                        .flatMap(q -> upsertDailyQuote(q, false)));
                     } else {
                         backfillFlux = Flux.empty();
                     }
@@ -471,12 +471,18 @@ public class MarketDataSyncService implements MarketDataSyncUseCase {
     }
 
     private Mono<MarketDailyQuote> upsertDailyQuote(MarketDailyQuote q) {
+        return upsertDailyQuote(q, true);
+    }
+
+    private Mono<MarketDailyQuote> upsertDailyQuote(MarketDailyQuote q, boolean overwriteExisting) {
         if (q.getTradeDate() != null) {
             q.setTradeDate(q.getTradeDate().toLocalDate().atStartOfDay());
         }
-        boolean isTaiwanEtf = q.getTicker() != null && !q.getTicker().startsWith("^") && !"FEAR_GREED".equalsIgnoreCase(q.getTicker());
         return quoteRepository.findByTickerAndTradeDate(q.getTicker(), q.getTradeDate())
                 .flatMap(existing -> {
+                    if (!overwriteExisting) {
+                        return Mono.just(existing);
+                    }
                     if (q.getOpenPrice() != null) existing.setOpenPrice(q.getOpenPrice());
                     if (q.getHighPrice() != null) existing.setHighPrice(q.getHighPrice());
                     if (q.getLowPrice() != null) existing.setLowPrice(q.getLowPrice());
@@ -487,7 +493,7 @@ public class MarketDataSyncService implements MarketDataSyncUseCase {
                     existing.setTradeValueTwd(q.getTradeValueTwd());
                     return quoteRepository.save(existing);
                 })
-                .switchIfEmpty(quoteRepository.save(q));
+                .switchIfEmpty(Mono.defer(() -> quoteRepository.save(q)));
     }
 
     private String deriveRange(int days) {
