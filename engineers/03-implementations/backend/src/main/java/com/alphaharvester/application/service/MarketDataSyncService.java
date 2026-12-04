@@ -59,6 +59,7 @@ public class MarketDataSyncService implements MarketDataSyncUseCase {
     private final GlobalAssetScoreEvaluationService scoreEvaluationService;
     private final DataFeedSyncWatermarkRepository watermarkRepository;
     private final DataCompletenessGatekeeperService gatekeeperService;
+    private final MonthlyQuoteCacheService quoteCacheService;
 
     @Autowired
     public MarketDataSyncService(ExternalMarketDataPort externalMarketDataPort,
@@ -71,7 +72,8 @@ public class MarketDataSyncService implements MarketDataSyncUseCase {
                                  CorporateActionRepository corporateActionRepository,
                                  GlobalAssetScoreEvaluationService scoreEvaluationService,
                                  DataFeedSyncWatermarkRepository watermarkRepository,
-                                 DataCompletenessGatekeeperService gatekeeperService) {
+                                 DataCompletenessGatekeeperService gatekeeperService,
+                                 MonthlyQuoteCacheService quoteCacheService) {
         this.externalMarketDataPort = externalMarketDataPort;
         this.metadataRepository = metadataRepository;
         this.benchmarkRepository = benchmarkRepository;
@@ -83,6 +85,7 @@ public class MarketDataSyncService implements MarketDataSyncUseCase {
         this.scoreEvaluationService = scoreEvaluationService;
         this.watermarkRepository = watermarkRepository;
         this.gatekeeperService = gatekeeperService;
+        this.quoteCacheService = quoteCacheService;
     }
 
     @Override
@@ -711,12 +714,20 @@ public class MarketDataSyncService implements MarketDataSyncUseCase {
                                                     split.setAssetId(asset.getId());
                                                     return corporateActionRepository.findByTickerAndEffectiveDate(split.getTicker(), split.getEffectiveDate())
                                                             .flatMap(existing -> {
+                                                                boolean ratioChanged = !Objects.equals(existing.getSplitToShares(), split.getSplitToShares())
+                                                                        || !Objects.equals(existing.getSplitFromShares(), split.getSplitFromShares());
                                                                 existing.setSplitToShares(split.getSplitToShares());
                                                                 existing.setSplitFromShares(split.getSplitFromShares());
                                                                 existing.setAssetId(asset.getId());
-                                                                return corporateActionRepository.save(existing);
+                                                                return corporateActionRepository.save(existing)
+                                                                        .doOnSuccess(saved -> {
+                                                                            if (ratioChanged) {
+                                                                                quoteCacheService.evictTicker(saved.getTicker());
+                                                                            }
+                                                                        });
                                                             })
-                                                            .switchIfEmpty(corporateActionRepository.save(split));
+                                                            .switchIfEmpty(Mono.defer(() -> corporateActionRepository.save(split)
+                                                                    .doOnSuccess(saved -> quoteCacheService.evictTicker(saved.getTicker()))));
                                                 })
                                                 .count()
                                                 .map(Long::intValue);

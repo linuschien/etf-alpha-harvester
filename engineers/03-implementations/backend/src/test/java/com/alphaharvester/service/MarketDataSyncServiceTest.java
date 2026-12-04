@@ -7,8 +7,10 @@ import com.alphaharvester.application.port.out.ExternalMarketDataPort;
 import com.alphaharvester.application.service.DataCompletenessGatekeeperService;
 import com.alphaharvester.application.service.GlobalAssetScoreEvaluationService;
 import com.alphaharvester.application.service.MarketDataSyncService;
+import com.alphaharvester.application.service.MonthlyQuoteCacheService;
 import com.alphaharvester.domain.entity.*;
 import com.alphaharvester.domain.model.CandidateAssetClass;
+import com.alphaharvester.domain.model.CorporateActionType;
 import com.alphaharvester.domain.model.DistributionFrequency;
 import com.alphaharvester.domain.model.SyncScope;
 import com.alphaharvester.domain.model.TaxTag;
@@ -54,6 +56,7 @@ class MarketDataSyncServiceTest {
     @Mock private GlobalAssetScoreEvaluationService scoreEvaluationService;
     @Mock private DataFeedSyncWatermarkRepository watermarkRepository;
     @Mock private DataCompletenessGatekeeperService gatekeeperService;
+    @Mock private MonthlyQuoteCacheService quoteCacheService;
 
     private MarketDataSyncService syncService;
 
@@ -70,7 +73,8 @@ class MarketDataSyncServiceTest {
                 macroYieldRepository, dcaRankRepository, dividendRepository,
                 corporateActionRepository, scoreEvaluationService,
                 watermarkRepository,
-                gatekeeperService
+                gatekeeperService,
+                quoteCacheService
         );
         when(watermarkRepository.findByFeedName(anyString())).thenReturn(Mono.empty());
         when(watermarkRepository.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
@@ -696,6 +700,60 @@ class MarketDataSyncServiceTest {
                     assertThat(existingTwseNov10.getClosePrice()).isEqualByComparingTo(new BigDecimal("117.80"));
                     verify(quoteRepository, never()).save(argThat(q -> nov10.equals(q.getTradeDate())));
                     verify(quoteRepository).save(argThat(q -> nov18.equals(q.getTradeDate())));
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    @DisplayName("Should evict ticker quote cache when inserting a new split or changing ratio, but NOT when existing split ratio is unchanged")
+    void shouldEvictQuoteCacheOnNewOrChangedSplitOnly() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime splitDate = now.minusDays(10).toLocalDate().atStartOfDay();
+
+        UUID id662 = UUID.randomUUID();
+        UUID id50 = UUID.randomUUID();
+        UUID id52 = UUID.randomUUID();
+
+        GlobalAssetMetadata asset662 = new GlobalAssetMetadata(id662, "00662", "富邦NASDAQ", now.minusYears(5), null, 1, now, now, null);
+        asset662.setFundSizeTwd(new BigDecimal("50000000000"));
+        asset662.setNetAssetValue(new BigDecimal("23.0"));
+
+        GlobalAssetMetadata asset50 = new GlobalAssetMetadata(id50, "0050", "元大台灣50", now.minusYears(10), null, 1, now, now, null);
+        asset50.setFundSizeTwd(new BigDecimal("400000000000"));
+        asset50.setNetAssetValue(new BigDecimal("48.0"));
+
+        GlobalAssetMetadata asset52 = new GlobalAssetMetadata(id52, "0052", "富邦科技", now.minusYears(10), null, 1, now, now, null);
+        asset52.setFundSizeTwd(new BigDecimal("100000000000"));
+        asset52.setNetAssetValue(new BigDecimal("35.0"));
+
+        CorporateAction newSplit662 = new CorporateAction(null, null, "00662", CorporateActionType.SPLIT, splitDate, 5, 1);
+        CorporateAction incomingChanged50 = new CorporateAction(null, null, "0050", CorporateActionType.SPLIT, splitDate, 5, 1);
+        CorporateAction existing50 = new CorporateAction(UUID.randomUUID(), id50, "0050", CorporateActionType.SPLIT, splitDate, 4, 1);
+        CorporateAction incomingUnchanged52 = new CorporateAction(null, null, "0052", CorporateActionType.SPLIT, splitDate, 7, 1);
+        CorporateAction existing52 = new CorporateAction(UUID.randomUUID(), id52, "0052", CorporateActionType.SPLIT, splitDate, 7, 1);
+
+        when(metadataRepository.findAll()).thenReturn(Flux.just(asset662, asset50, asset52));
+        when(externalMarketDataPort.fetchDividendsAndSplits(eq("00662"), anyString()))
+                .thenReturn(Mono.just(new ExternalMarketDataPort.DividendsAndSplits(List.of(), List.of(newSplit662))));
+        when(externalMarketDataPort.fetchDividendsAndSplits(eq("0050"), anyString()))
+                .thenReturn(Mono.just(new ExternalMarketDataPort.DividendsAndSplits(List.of(), List.of(incomingChanged50))));
+        when(externalMarketDataPort.fetchDividendsAndSplits(eq("0052"), anyString()))
+                .thenReturn(Mono.just(new ExternalMarketDataPort.DividendsAndSplits(List.of(), List.of(incomingUnchanged52))));
+
+        when(corporateActionRepository.findByTickerAndEffectiveDate("00662", splitDate)).thenReturn(Mono.empty());
+        when(corporateActionRepository.findByTickerAndEffectiveDate("0050", splitDate)).thenReturn(Mono.just(existing50));
+        when(corporateActionRepository.findByTickerAndEffectiveDate("0052", splitDate)).thenReturn(Mono.just(existing52));
+        when(corporateActionRepository.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
+
+        MarketDataSyncRequest req = new MarketDataSyncRequest(SyncScope.DIVIDENDS_AND_SPLITS, false);
+
+        StepVerifier.create(syncService.syncMarketData(req))
+                .assertNext(res -> {
+                    assertThat(res.status()).isEqualTo("SUCCESS");
+                    assertThat(res.syncedRecords().corporateActionsCount()).isEqualTo(3);
+                    verify(quoteCacheService).evictTicker("00662");
+                    verify(quoteCacheService).evictTicker("0050");
+                    verify(quoteCacheService, never()).evictTicker("0052");
                 })
                 .verifyComplete();
     }

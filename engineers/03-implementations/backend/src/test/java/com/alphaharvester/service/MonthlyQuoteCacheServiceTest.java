@@ -371,6 +371,22 @@ class MonthlyQuoteCacheServiceTest {
     }
 
     @Test
+    @DisplayName("Should evict recent 13 monthly keys directly even when heap cache is empty (cold start DB persistence purge)")
+    @SuppressWarnings("unchecked")
+    void shouldEvictRecent13MonthlyKeysEvenWhenHeapIsEmpty() {
+        Cache<String, MonthlyQuoteCacheEntry> mockCache = mock(Cache.class);
+        when(mockCache.iterator()).thenReturn(java.util.Collections.emptyIterator());
+        MonthlyQuoteCacheService serviceWithMockCache = new MonthlyQuoteCacheService(mockCache, quoteRepository, corporateActionRepository);
+
+        serviceWithMockCache.evictTicker("00662");
+
+        YearMonth currentYm = YearMonth.now();
+        for (int i = 0; i < 13; i++) {
+            verify(mockCache).remove("00662:" + currentYm.minusMonths(i));
+        }
+    }
+
+    @Test
     @DisplayName("Should execute Path 2 incremental refresh: update ONLY current month and leave historical months untouched")
     void shouldExecutePath2AndLeaveHistoricalMonthsUntouched() {
         String ticker = "0050";

@@ -1,6 +1,6 @@
 # ETF Alpha Harvester — Known Issues & TODO 清單
 
-最後更新日期：2026-12-02
+最後更新日期：2026-12-04
 
 ---
 
@@ -11,7 +11,7 @@
 | **1** | 後端 | 🔴 **高** | **月中新掛牌 ETF 觸發 Foreign Key 崩潰** | 月中新上市 ETF（如 `009831`、`009833`）已出現在證交所收盤報價 API，但尚未同步進 `global_asset_metadata` 表 | `upsertDailyQuote` 寫入新代號時拋出 `CONSTRAINT_54` FK 例外，**腰斬後續所有櫃買債券 ETF（如 `00679B`）的報價寫入**，且 Watermark 卡在 `FAILED` | **✅ 已修復**<br>*(2026-11-20)* |
 | **2** | 後端 | 🟢 **低** | **無交易日／停牌／零成交產生 ETF `vol=0` 假平盤日 K** | 1. 突發颱風假無交易（`7/10`, `10/23`）<br>2. 分割前短暫暫停交易（如 `00662` `11/11~11/16`）<br>3. 冷門標的當日零成交或已下市 | 每日 5d fallback 與 `14d` 回補會從 Yahoo 寫入 `vol=0` 平盤假 K 線（且每日對已下市／無交易標的白打 Yahoo API） | **✅ 已修復**<br>*(2026-12-02)* |
 | **3** | 後端 | 🟢 **低** | **Yahoo 配息 `payment_date` 為推估值 & 指數 `volume` 單位不一** | Yahoo API 不提供配息發放日（原用 `exDate + 30d` 易落於週末）；各國指數 `volume` 單位不一或恆為 `0` | 改用 `exDate + 28d`（4 週，永不落週末且覆蓋 92.7% 真實發放日）＋前端標註「預計發放 (估)」；指數 `volume` 系統未讀取採 Won't Fix | **✅ 已結案**<br>*(2026-11-25)* |
-| **4** | 後端 | 🟢 **低** | **月中 ETF 分割若在收錄前先點開 UI 抽屜，會使 Ehcache 錯過 Path 3 重刷** | ETF 於月中（如 `10/08`）分割，但 `DIVIDENDS_AND_SPLITS` 要到下月初（`11/01`）才同步進 DB；若在 `10/08 ~ 10/31` 空窗期先點開該 ETF 的 K 線抽屜，`cacheDate` 會推進至 `> splitDate` | **對每月 ETF 評選排行榜、總經 200MA、逢低加碼雷達 0 影響**（皆直接讀 DB 運算）；僅影響該檔 ETF 在 UI 抽屜的 K 線與均線圖快取（因 `cacheDate < splitDate` 不再成立而未觸發 Path 3 全量重刷） | **保留備忘** |
+| **4** | 後端 | 🟢 **低** | **月中 ETF 分割若在收錄前先點開 UI 抽屜，會使 Ehcache 錯過 Path 3 重刷** | ETF 於月中（如 `10/08`）分割，但 `DIVIDENDS_AND_SPLITS` 要到下月初（`11/01`）才同步進 DB；若在 `10/08 ~ 10/31` 空窗期先點開該 ETF 的 K 線抽屜，`cacheDate` 會推進至 `> splitDate` | 寫入新分割（或比例變更）時主動清除該標的近 13 個月快取（heap + `monthly_quote_cache` DB 持久化表）；另已於 `MarketDataSyncService` 保護 Yahoo backfill 不覆蓋既有 TWSE/TPEx 原價 | **✅ 已修復**<br>*(2026-12-04)* |
 
 ---
 
@@ -59,16 +59,17 @@
 
 ---
 
-### 4. [後端 🟢 低] 月中 ETF 分割若在收錄前先點開 UI 抽屜，會使 Ehcache 錯過 Path 3 重刷
+### 4. [後端 🟢 低] 月中 ETF 分割若在收錄前先點開 UI 抽屜，會使 Ehcache 錯過 Path 3 重刷 — ✅ 已修復 (2026-12-04)
 - **相關檔案與行號**：
-  - [`MonthlyQuoteCacheService.getQuoteTimeSeries()`](engineers/03-implementations/backend/src/main/java/com/alphaharvester/application/service/MonthlyQuoteCacheService.java#L124-L150)
-  - [`MarketDataSyncService.executeSyncDividendsAndSplits()`](engineers/03-implementations/backend/src/main/java/com/alphaharvester/application/service/MarketDataSyncService.java#L690-L705)
+  - [`MonthlyQuoteCacheService.evictTicker()`](engineers/03-implementations/backend/src/main/java/com/alphaharvester/application/service/MonthlyQuoteCacheService.java#L384-L403)
+  - [`MarketDataSyncService.executeSyncDividendsAndSplits()`](engineers/03-implementations/backend/src/main/java/com/alphaharvester/application/service/MarketDataSyncService.java#L712-L735)
+  - [`MarketDataSyncService.upsertDailyQuote()`](engineers/03-implementations/backend/src/main/java/com/alphaharvester/application/service/MarketDataSyncService.java#L473-L497)
 - **詳細原因與影響評估**：
   1. `MonthlyQuoteCacheService` 內建有分割偵測條件 `cacheDate.isBefore(splitDate) && !dbDate.isBefore(splitDate)`（當 `cacheDate < splitDate <= dbDate` 時自動觸發 Path 3 全量重算歷史均線）。
-  2. 但因 `DIVIDENDS_AND_SPLITS` 排程為每月 1 號執行一次（且 Yahoo Chart API 僅回傳已發生的歷史分割），若某檔 ETF 在月中（例如 `10/08`）發生分割，在 `10/08 ~ 10/31` 期間 DB 的 `corporate_action` 表尚未收錄該筆分割。
-  3. **Corner Case**：若使用者在 `10/08 ~ 10/31`（分割尚未收錄進 DB 前）先點開了該檔 ETF 的 UI K 線抽屜，Cache 會走 Path 2 將未除權的報價寫入 `10月` 快取區塊，並把 `cacheDate` 推進至 `10/08` 之後（如 `10/20` 或 `10/31`）。等到 `11/01` 排程將 `splitDate = 10/08` 寫入 DB 時，因 `cacheDate (10/31) < splitDate (10/08)` 為 `false`，Ehcache 不會觸發 Path 3 重刷。
-  4. **對核心評選零影響**：每月 ETF 評選（`GlobalAssetScoreEvaluationService`）、總經 `0050` 200MA（`MacroYieldEvaluationService`）、逢低加碼雷達（`DipBuyOpportunityService`）皆直接讀取 DB 即時運算，完全不使用 Ehcache；且只要在分割收錄進 DB 前不去點開該檔 ETF 抽屜（或先手動觸發 `DIVIDENDS_AND_SPLITS` 同步），即可完全避開此問題。
-- **預計修復方向**：
-  - 在 `MarketDataSyncService.executeSyncDividendsAndSplits()` 儲存分割事件時，將 `.switchIfEmpty(...)` 包裝 `Mono.defer(...)`，並在寫入新分割紀錄（或分割比例變更）成功後呼叫 `quoteCacheService.evictTicker(split.getTicker())` 主動清除該檔 ETF 的快取。
+  2. 但因 `DIVIDENDS_AND_SPLITS` 排程為每月一次（UTC 1 號 22:00 / 台灣 2 號 06:00），且 Yahoo Chart API 僅回傳已發生的歷史分割，若某檔 ETF 在月中（例如 `10/08`）發生分割並於收錄前被點開 UI 抽屜，`cacheDate` 會推進至 `>= splitDate`，導致下月初補錄分割時不再觸發 Path 3 重刷。
+- **實際修復內容**：
+  1. **補強 `MonthlyQuoteCacheService.evictTicker()`**：除了清除 heap 內相符前綴的 key，直接對該標的近 13 個月（`currentYm.minusMonths(0..12)`）呼叫 `monthlyQuoteCache.remove(key)`，確保即使容器冷啟動（heap 為空），也能透過 `MonthlyQuoteDbCacheLoaderWriter.delete()` 一併清掉 `monthly_quote_cache` DB 持久化表中的髒快取。
+  2. **寫入分割後主動清除快取**：在 `MarketDataSyncService` 注入 `MonthlyQuoteCacheService`，並於 `executeSyncDividendsAndSplits()` 將 `.switchIfEmpty(...)` 包裝 `Mono.defer(...)`；凡 **INSERT 新分割成功**或 **UPDATE 分割比例有變動**後即呼叫 `quoteCacheService.evictTicker(ticker)`，下次查詢必走一次 Path 3 重算並隨即恢復 Path 1/Path 2。
+  3. **併同補強 Yahoo Backfill 防覆蓋**：`syncTaiwanEtfQuotes()` 的 `backfillFlux` 改呼叫 `upsertDailyQuote(q, false)`，避免 Yahoo 對分割停牌前兩日提早除權（如 `00662` `11/09~11/10`）覆蓋 DB 既有的 TWSE/TPEx 未除權原價。
 
 

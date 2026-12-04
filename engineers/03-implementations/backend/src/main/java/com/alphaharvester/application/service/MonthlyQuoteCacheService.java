@@ -385,7 +385,11 @@ public class MonthlyQuoteCacheService {
         if (ticker == null) {
             return;
         }
-        List<String> keysToRemove = new ArrayList<>();
+        Set<String> keysToRemove = new LinkedHashSet<>();
+        YearMonth currentYm = YearMonth.now();
+        for (int i = 0; i < 13; i++) {
+            keysToRemove.add(buildCacheKey(ticker, currentYm.minusMonths(i)));
+        }
         for (Cache.Entry<String, MonthlyQuoteCacheEntry> entry : monthlyQuoteCache) {
             if (entry != null && entry.getKey() != null && entry.getKey().startsWith(ticker + ":")) {
                 keysToRemove.add(entry.getKey());
@@ -394,6 +398,7 @@ public class MonthlyQuoteCacheService {
         for (String k : keysToRemove) {
             monthlyQuoteCache.remove(k);
         }
+        log.info("[QuoteCache: EVICT] Ticker {}: evicted {} monthly cache keys (heap + backing store).", ticker, keysToRemove.size());
     }
 
     public void clearCache() {
