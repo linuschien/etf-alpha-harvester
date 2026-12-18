@@ -297,14 +297,17 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
     );
   }
 
-  // 2. Macro Yield Curves Chart
+  // 2. Macro Yield Curves Chart (Stacked Dual-Panel: Yields + 10Y-2Y Spread Sub-panel)
   if (id.includes('macro-yield-chart')) {
     const width = chartWidth || 860;
-    const height = 280;
+    const height = 350;
     const paddingLeft = 50;
     const paddingRight = 95;
-    const paddingTop = 30;
-    const paddingBottom = 40;
+    const topPanelTop = 20;
+    const topPanelBottom = 215;
+    const bottomPanelTop = 242;
+    const bottomPanelBottom = 315;
+    const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '_');
 
     const yieldHistory: any[] = store?.get?.('/data/listMacroYieldSnapshots') || [];
     const latestSnapshot: any = store?.get?.('/data/getLatestMacroYieldSnapshot') || null;
@@ -315,7 +318,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
       return (
         <div className="w-full rounded-xl border border-border bg-card p-6 shadow-sm space-y-4 animate-pulse">
           <div className="text-base font-semibold tracking-tight text-foreground">{label}</div>
-          <div className="h-64 w-full bg-muted/20 rounded flex items-center justify-center text-xs text-muted-foreground">
+          <div className="h-80 w-full bg-muted/20 rounded flex items-center justify-center text-xs text-muted-foreground">
             宏觀殖利率時間序列載入中...
           </div>
         </div>
@@ -386,20 +389,73 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
     const prefix = isHovering ? '🔍 檢視日期' : '最新記錄';
     const subheaderText = `${prefix}: ${activeDate} (10Y: ${activeItem?.us10YearTreasuryYield ?? '--'}% | 20Y: ${activeItem?.us20YearTreasuryYield ?? '--'}% | 投資級公司債: ${activeItem?.usCorporateBondEffectiveYield ?? '--'}% | 利差: ${activeItem?.yieldSpread10yMinus2y !== undefined ? (activeItem.yieldSpread10yMinus2y >= 0 ? '+' : '') + activeItem.yieldSpread10yMinus2y + '%' : '--'})`;
 
-    const minY = -0.5;
-    const maxY = 6.5;
+    // Dynamic Y-axis for Upper Panel (10Y / 20Y / Corp Yield, always enclosing 3.5% & 5.0% reference lines)
+    const validYields = [...us10Y, ...us20Y, ...corpYield].filter((v) => Number.isFinite(v));
+    const rawYieldMin = validYields.length > 0 ? Math.min(...validYields, 3.5) : 3.5;
+    const rawYieldMax = validYields.length > 0 ? Math.max(...validYields, 5.0) : 5.0;
+    const yieldMinY = Math.floor((rawYieldMin - 0.25) * 2) / 2;
+    let yieldMaxY = Math.ceil((rawYieldMax + 0.25) * 2) / 2;
+    if (yieldMaxY - yieldMinY < 1.0) {
+      yieldMaxY = yieldMinY + 1.0;
+    }
 
-    const scaleY = (v: number) =>
-      paddingTop + ((maxY - v) / (maxY - minY)) * (height - paddingTop - paddingBottom);
+    const yieldStep = yieldMaxY - yieldMinY > 4.0 ? 1.0 : 0.5;
+    const yieldTicks: number[] = [];
+    for (
+      let t = Math.round(yieldMinY * 10);
+      t <= Math.round(yieldMaxY * 10);
+      t += Math.round(yieldStep * 10)
+    ) {
+      yieldTicks.push(t / 10);
+    }
+
+    // Dynamic Y-axis for Lower Panel (10Y-2Y Spread, always enclosing 0.0% inversion baseline)
+    const validSpreads = spread10y2y.filter((v) => Number.isFinite(v));
+    const rawSpreadMin = validSpreads.length > 0 ? Math.min(...validSpreads, 0) : -0.5;
+    const rawSpreadMax = validSpreads.length > 0 ? Math.max(...validSpreads, 0) : 0.5;
+    const spreadSpan = Math.max(0.2, rawSpreadMax - rawSpreadMin);
+    const spreadPad = Math.max(0.08, spreadSpan * 0.18);
+    const spreadMinY = Math.floor((rawSpreadMin - spreadPad) * 10) / 10;
+    let spreadMaxY = Math.ceil((rawSpreadMax + spreadPad) * 10) / 10;
+    if (spreadMaxY - spreadMinY < 0.4) {
+      spreadMaxY = Math.round((spreadMinY + 0.4) * 10) / 10;
+    }
+
+    const spreadRange = spreadMaxY - spreadMinY;
+    const spreadTicks = Array.from(new Set([spreadMaxY, 0, spreadMinY])).filter(
+      (tick) => tick === 0 || Math.abs(tick) >= spreadRange * 0.18
+    );
+
+    const scaleYieldY = (v: number) =>
+      topPanelTop + ((yieldMaxY - v) / (yieldMaxY - yieldMinY)) * (topPanelBottom - topPanelTop);
+    const scaleSpreadY = (v: number) =>
+      bottomPanelTop + ((spreadMaxY - v) / (spreadMaxY - spreadMinY)) * (bottomPanelBottom - bottomPanelTop);
     const scaleX = (idx: number) =>
       paddingLeft + (idx / Math.max(1, pointsCount - 1)) * (width - paddingLeft - paddingRight);
 
-    const makePath = (arr: number[]) =>
+    const makePathWith = (arr: number[], yFn: (v: number) => number) =>
       arr.reduce(
         (acc, v, idx) =>
-          isNaN(v) ? acc : `${acc} ${acc === '' ? 'M' : 'L'} ${scaleX(idx)} ${scaleY(v)}`,
+          isNaN(v) ? acc : `${acc} ${acc === '' ? 'M' : 'L'} ${scaleX(idx)} ${yFn(v)}`,
         ''
       );
+
+    const spreadLinePath = makePathWith(spread10y2y, scaleSpreadY);
+    const spreadZeroY = scaleSpreadY(0);
+    const firstSpreadIdx = spread10y2y.findIndex((v) => Number.isFinite(v));
+    let lastSpreadIdx = -1;
+    for (let i = spread10y2y.length - 1; i >= 0; i--) {
+      if (Number.isFinite(spread10y2y[i])) {
+        lastSpreadIdx = i;
+        break;
+      }
+    }
+    const spreadAreaPath =
+      spreadLinePath && firstSpreadIdx >= 0 && lastSpreadIdx >= firstSpreadIdx
+        ? `${spreadLinePath} L ${scaleX(lastSpreadIdx)} ${spreadZeroY} L ${scaleX(firstSpreadIdx)} ${spreadZeroY} Z`
+        : '';
+
+    const plotWidth = Math.max(0, width - paddingLeft - paddingRight);
 
     // Decimated clean Date ticks on X axis (4-5 labels max, evenly spaced, never overlapping)
     const tickIndices =
@@ -439,7 +495,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
         <svg
           viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="none"
-          className="w-full h-64 overflow-visible cursor-crosshair select-none"
+          className="w-full h-80 overflow-visible cursor-crosshair select-none"
           onMouseMove={(e) => {
             const svg = e.currentTarget;
             const chartAreaWidth = width - paddingLeft - paddingRight;
@@ -474,21 +530,40 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
           }}
           onMouseLeave={() => setHoverIndex(null)}
         >
-          {/* Grid lines */}
-          {[0, 2, 3.5, 5, 6].map((tick) => (
-            <g key={tick}>
+          <defs>
+            <clipPath id={`macro-spread-pos-${safeId}`}>
+              <rect
+                x={paddingLeft}
+                y={bottomPanelTop}
+                width={plotWidth}
+                height={Math.max(0, spreadZeroY - bottomPanelTop)}
+              />
+            </clipPath>
+            <clipPath id={`macro-spread-neg-${safeId}`}>
+              <rect
+                x={paddingLeft}
+                y={spreadZeroY}
+                width={plotWidth}
+                height={Math.max(0, bottomPanelBottom - spreadZeroY)}
+              />
+            </clipPath>
+          </defs>
+
+          {/* ── Upper Panel: Yield Curves Grid & Dynamic Y-Axis ── */}
+          {yieldTicks.map((tick) => (
+            <g key={`yield-tick-${tick}`}>
               <line
                 x1={paddingLeft}
-                y1={scaleY(tick)}
+                y1={scaleYieldY(tick)}
                 x2={width - paddingRight}
-                y2={scaleY(tick)}
+                y2={scaleYieldY(tick)}
                 stroke="currentColor"
                 strokeOpacity="0.1"
                 strokeDasharray={tick === 3.5 || tick === 5.0 ? '4 4' : undefined}
               />
               <text
                 x={paddingLeft - 8}
-                y={scaleY(tick) + 4}
+                y={scaleYieldY(tick) + 4}
                 textAnchor="end"
                 className="text-[10px] font-mono fill-muted-foreground"
               >
@@ -497,44 +572,133 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
             </g>
           ))}
 
-          {/* Reference Lines */}
+          {/* Upper Panel Reference Lines */}
           <line
             x1={paddingLeft}
-            y1={scaleY(5.0)}
+            y1={scaleYieldY(5.0)}
             x2={width - paddingRight}
-            y2={scaleY(5.0)}
+            y2={scaleYieldY(5.0)}
             stroke="#ef4444"
             strokeDasharray="4 4"
             strokeWidth="1.2"
           />
-          <text x={width - paddingRight + 5} y={scaleY(5.0) + 3} className="text-[10px] fill-red-500 font-semibold">
+          <text x={width - paddingRight + 5} y={scaleYieldY(5.0) + 3} className="text-[10px] fill-red-500 font-semibold">
             5.0% 蓄水線
           </text>
 
           <line
             x1={paddingLeft}
-            y1={scaleY(3.5)}
+            y1={scaleYieldY(3.5)}
             x2={width - paddingRight}
-            y2={scaleY(3.5)}
+            y2={scaleYieldY(3.5)}
             stroke="#10b981"
             strokeDasharray="4 4"
             strokeWidth="1.2"
           />
-          <text x={width - paddingRight + 5} y={scaleY(3.5) + 3} className="text-[10px] fill-emerald-500 font-semibold">
+          <text x={width - paddingRight + 5} y={scaleYieldY(3.5) + 3} className="text-[10px] fill-emerald-500 font-semibold">
             3.5% 收割線
           </text>
 
+          {/* Upper Panel Lines */}
+          <path d={makePathWith(corpYield, scaleYieldY)} fill="none" stroke="#10b981" strokeWidth="2.5" />
+          <path d={makePathWith(us20Y, scaleYieldY)} fill="none" stroke="#8b5cf6" strokeWidth="2.5" />
+          <path d={makePathWith(us10Y, scaleYieldY)} fill="none" stroke="#3b82f6" strokeWidth="2.5" />
+
+          {/* ── Divider & Lower Sub-panel Header: 10Y-2Y Spread ── */}
           <line
             x1={paddingLeft}
-            y1={scaleY(0.0)}
+            y1={bottomPanelTop - 12}
             x2={width - paddingRight}
-            y2={scaleY(0.0)}
-            stroke="#6b7280"
-            strokeDasharray="2 2"
-            strokeWidth="1"
+            y2={bottomPanelTop - 12}
+            stroke="currentColor"
+            strokeOpacity="0.15"
           />
+          <text
+            x={paddingLeft}
+            y={bottomPanelTop - 2}
+            className="text-[10px] font-medium fill-muted-foreground"
+          >
+            10Y-2Y 利差
+          </text>
 
-          {/* Decimated Date labels on X axis */}
+          {/* Lower Panel Dynamic Y-Axis & Grid */}
+          {spreadTicks.map((tick) => (
+            <g key={`spread-tick-${tick}`}>
+              <line
+                x1={paddingLeft}
+                y1={scaleSpreadY(tick)}
+                x2={width - paddingRight}
+                y2={scaleSpreadY(tick)}
+                stroke="currentColor"
+                strokeOpacity={tick === 0 ? '0.25' : '0.08'}
+                strokeDasharray={tick === 0 ? '3 3' : undefined}
+              />
+              <text
+                x={paddingLeft - 8}
+                y={scaleSpreadY(tick) + 3}
+                textAnchor="end"
+                className="text-[10px] font-mono fill-muted-foreground"
+              >
+                {tick > 0 ? `+${tick.toFixed(1)}%` : `${tick.toFixed(1)}%`}
+              </text>
+            </g>
+          ))}
+
+          {/* 0.0% Inversion Baseline */}
+          <line
+            x1={paddingLeft}
+            y1={spreadZeroY}
+            x2={width - paddingRight}
+            y2={spreadZeroY}
+            stroke="#6b7280"
+            strokeDasharray="3 3"
+            strokeWidth="1.1"
+          />
+          <text
+            x={width - paddingRight + 5}
+            y={spreadZeroY + 3}
+            className="text-[10px] fill-muted-foreground font-semibold"
+          >
+            0.0% 倒掛線
+          </text>
+
+          {/* Spread Positive (>= 0) Amber Area & Line, Negative (< 0) Red Inversion Area & Line */}
+          {spreadAreaPath && (
+            <>
+              <path
+                d={spreadAreaPath}
+                fill="#f59e0b"
+                fillOpacity="0.18"
+                clipPath={`url(#macro-spread-pos-${safeId})`}
+              />
+              <path
+                d={spreadAreaPath}
+                fill="#ef4444"
+                fillOpacity="0.22"
+                clipPath={`url(#macro-spread-neg-${safeId})`}
+              />
+            </>
+          )}
+          {spreadLinePath && (
+            <>
+              <path
+                d={spreadLinePath}
+                fill="none"
+                stroke="#f59e0b"
+                strokeWidth="2"
+                clipPath={`url(#macro-spread-pos-${safeId})`}
+              />
+              <path
+                d={spreadLinePath}
+                fill="none"
+                stroke="#ef4444"
+                strokeWidth="2"
+                clipPath={`url(#macro-spread-neg-${safeId})`}
+              />
+            </>
+          )}
+
+          {/* Shared Decimated Date labels on X axis */}
           {uniqueTickIndices.map((idx, i) => {
             const item = windowYields[idx];
             if (!item) return null;
@@ -547,7 +711,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
               <text
                 key={`macro-x-tick-${idx}-${raw}`}
                 x={scaleX(idx)}
-                y={height - paddingBottom + 18}
+                y={bottomPanelBottom + 18}
                 textAnchor={textAnchor}
                 className="text-[10px] font-mono fill-muted-foreground"
               >
@@ -556,28 +720,37 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
             );
           })}
 
-          {/* Lines */}
-          <path d={makePath(corpYield)} fill="none" stroke="#10b981" strokeWidth="2.5" />
-          <path d={makePath(us20Y)} fill="none" stroke="#8b5cf6" strokeWidth="2.5" />
-          <path d={makePath(us10Y)} fill="none" stroke="#3b82f6" strokeWidth="2.5" />
-          <path d={makePath(spread10y2y)} fill="none" stroke="#f59e0b" strokeWidth="2" strokeDasharray="3 3" />
-
-          {/* Interactive Hover Crosshair and Dots */}
+          {/* Shared Interactive Hover Crosshair and Dots across both panels */}
           {isHovering && activeIndex !== null && (
             <g>
               <line
                 x1={scaleX(activeIndex)}
-                y1={paddingTop}
+                y1={topPanelTop}
                 x2={scaleX(activeIndex)}
-                y2={height - paddingBottom}
+                y2={bottomPanelBottom}
                 stroke="#94a3b8"
                 strokeWidth="1.2"
                 strokeDasharray="3 3"
               />
-              <circle cx={scaleX(activeIndex)} cy={scaleY(corpYield[activeIndex])} r="4" fill="#10b981" stroke="#fff" strokeWidth="2" />
-              <circle cx={scaleX(activeIndex)} cy={scaleY(us20Y[activeIndex])} r="4" fill="#8b5cf6" stroke="#fff" strokeWidth="2" />
-              <circle cx={scaleX(activeIndex)} cy={scaleY(us10Y[activeIndex])} r="4" fill="#3b82f6" stroke="#fff" strokeWidth="2" />
-              <circle cx={scaleX(activeIndex)} cy={scaleY(spread10y2y[activeIndex])} r="4" fill="#f59e0b" stroke="#fff" strokeWidth="2" />
+              {Number.isFinite(corpYield[activeIndex]) && (
+                <circle cx={scaleX(activeIndex)} cy={scaleYieldY(corpYield[activeIndex])} r="4" fill="#10b981" stroke="#fff" strokeWidth="2" />
+              )}
+              {Number.isFinite(us20Y[activeIndex]) && (
+                <circle cx={scaleX(activeIndex)} cy={scaleYieldY(us20Y[activeIndex])} r="4" fill="#8b5cf6" stroke="#fff" strokeWidth="2" />
+              )}
+              {Number.isFinite(us10Y[activeIndex]) && (
+                <circle cx={scaleX(activeIndex)} cy={scaleYieldY(us10Y[activeIndex])} r="4" fill="#3b82f6" stroke="#fff" strokeWidth="2" />
+              )}
+              {Number.isFinite(spread10y2y[activeIndex]) && (
+                <circle
+                  cx={scaleX(activeIndex)}
+                  cy={scaleSpreadY(spread10y2y[activeIndex])}
+                  r="4"
+                  fill={spread10y2y[activeIndex] < 0 ? '#ef4444' : '#f59e0b'}
+                  stroke="#fff"
+                  strokeWidth="2"
+                />
+              )}
             </g>
           )}
         </svg>

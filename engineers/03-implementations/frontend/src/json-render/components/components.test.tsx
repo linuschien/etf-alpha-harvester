@@ -529,6 +529,12 @@ describe('Custom JSON-render Components', () => {
     // Verify 1M window badge
     expect(screen.getByText(/週期: 1M/i)).toBeInTheDocument();
 
+    // Verify stacked dual-panel layout: upper dynamic yield axis (3.0%~6.0%) & lower 10Y-2Y spread sub-panel
+    expect(screen.getByText('5.0% 蓄水線')).toBeInTheDocument();
+    expect(screen.getByText('3.5% 收割線')).toBeInTheDocument();
+    expect(screen.getByText('0.0% 倒掛線')).toBeInTheDocument();
+    expect(screen.queryByText('2.0%')).not.toBeInTheDocument();
+
     // Verify X-axis ticks: should NOT be 60 labels, but at most 5 unique ticks!
     const ticks1M = screen.getAllByText(/^2026\/\d{2}\/\d{2}$/);
     expect(ticks1M.length).toBeLessThanOrEqual(5);
