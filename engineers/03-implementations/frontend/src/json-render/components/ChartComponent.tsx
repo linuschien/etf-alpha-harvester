@@ -383,11 +383,25 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
         ? windowYields[activeIndex]
         : (latestSnapshot || windowYields[windowYields.length - 1]);
     const activeDate = activeItem?.recordDate
-      ? String(activeItem.recordDate).slice(0, 10)
+      ? String(activeItem.recordDate).slice(0, 10).replace(/-/g, '/')
       : '--';
     const isHovering = activeIndex !== null;
-    const prefix = isHovering ? '🔍 檢視日期' : '最新記錄';
-    const subheaderText = `${prefix}: ${activeDate} (10Y: ${activeItem?.us10YearTreasuryYield ?? '--'}% | 20Y: ${activeItem?.us20YearTreasuryYield ?? '--'}% | 投資級公司債: ${activeItem?.usCorporateBondEffectiveYield ?? '--'}% | 利差: ${activeItem?.yieldSpread10yMinus2y !== undefined ? (activeItem.yieldSpread10yMinus2y >= 0 ? '+' : '') + activeItem.yieldSpread10yMinus2y + '%' : '--'})`;
+
+    const formatYieldPct = (val: unknown) => {
+      if (val === null || val === undefined || val === '') return '--';
+      const n = Number(val);
+      return Number.isFinite(n) ? `${n.toFixed(2)}%` : '--';
+    };
+    const activeSpreadRaw = activeItem?.yieldSpread10yMinus2y;
+    const activeSpreadNum =
+      activeSpreadRaw !== null && activeSpreadRaw !== undefined && activeSpreadRaw !== '' && Number.isFinite(Number(activeSpreadRaw))
+        ? Number(activeSpreadRaw)
+        : null;
+    const isSpreadInverted = activeSpreadNum !== null && activeSpreadNum < 0;
+    const activeSpreadText =
+      activeSpreadNum !== null
+        ? `${activeSpreadNum >= 0 ? '+' : ''}${activeSpreadNum.toFixed(2)}%`
+        : '--';
 
     // Dynamic Y-axis for Upper Panel (10Y / 20Y / Corp Yield, always enclosing 3.5% & 5.0% reference lines)
     const validYields = [...us10Y, ...us20Y, ...corpYield].filter((v) => Number.isFinite(v));
@@ -472,23 +486,83 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
 
     return (
       <div ref={containerRef} className="w-full rounded-xl border border-border bg-card p-6 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-          <div>
+        <div className="space-y-3 border-b border-border pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="text-base font-semibold tracking-tight text-foreground">{label}</span>
               <span className="px-2 py-0.5 rounded text-[11px] font-mono font-medium bg-muted text-muted-foreground border border-border">
                 週期: {selectedWindow} ({windowYields.length} 筆)
               </span>
             </div>
-            <div className="text-xs text-muted-foreground mt-1">
-              {subheaderText}
-            </div>
           </div>
-          <div className="flex items-center gap-4 text-xs font-medium">
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-blue-500"></span> 10年美債</span>
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-purple-500"></span> 20年美債</span>
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-emerald-500"></span> 公司債</span>
-            <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full bg-amber-500"></span> 10Y-2Y利差</span>
+
+          {/* Interactive Inspection Readout Strip (Unified Legend + Live Values, Zero Chart Obstruction) */}
+          <div
+            data-testid="macro-yield-inspection-strip"
+            className={`min-h-[40px] flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2 rounded-lg border transition-colors ${
+              isHovering
+                ? 'bg-muted/70 border-primary/40 shadow-xs'
+                : 'bg-muted/40 border-border'
+            }`}
+          >
+            <div className="flex items-center gap-2 shrink-0">
+              <span
+                className={`px-2 py-0.5 rounded text-[11px] font-bold tracking-tight ${
+                  isHovering
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'bg-background text-muted-foreground border border-border'
+                }`}
+              >
+                {isHovering ? '📍 檢視' : '最新記錄'}
+              </span>
+              <span className="font-mono tabular-nums text-xs font-semibold text-foreground min-w-[78px]">
+                {activeDate}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                <span className="text-muted-foreground">公司債</span>
+                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                  {formatYieldPct(activeItem?.usCorporateBondEffectiveYield)}
+                </strong>
+              </span>
+
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0"></span>
+                <span className="text-muted-foreground">20年美債</span>
+                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-purple-600 dark:text-purple-400">
+                  {formatYieldPct(activeItem?.us20YearTreasuryYield)}
+                </strong>
+              </span>
+
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0"></span>
+                <span className="text-muted-foreground">10年美債</span>
+                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-blue-600 dark:text-blue-400">
+                  {formatYieldPct(activeItem?.us10YearTreasuryYield)}
+                </strong>
+              </span>
+
+              <span className="flex items-center gap-1.5">
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                    isSpreadInverted ? 'bg-red-500' : 'bg-amber-500'
+                  }`}
+                ></span>
+                <span className="text-muted-foreground">10Y-2Y利差</span>
+                <strong
+                  className={`inline-block min-w-[58px] text-right font-mono tabular-nums text-sm font-bold ${
+                    isSpreadInverted
+                      ? 'text-red-500'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {activeSpreadText}
+                </strong>
+              </span>
+            </div>
           </div>
         </div>
 

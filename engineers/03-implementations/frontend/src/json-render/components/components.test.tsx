@@ -535,8 +535,12 @@ describe('Custom JSON-render Components', () => {
     expect(screen.getByText('0.0% 倒掛線')).toBeInTheDocument();
     expect(screen.queryByText('2.0%')).not.toBeInTheDocument();
 
-    // Verify X-axis ticks: should NOT be 60 labels, but at most 5 unique ticks!
-    const ticks1M = screen.getAllByText(/^2026\/\d{2}\/\d{2}$/);
+    // Verify X-axis ticks inside SVG: should NOT be 60 labels, but at most 5 unique ticks!
+    const getSvgDateTicks = () =>
+      Array.from(document.querySelectorAll('svg text')).filter((el) =>
+        /^2026\/\d{2}\/\d{2}$/.test(el.textContent || '')
+      );
+    const ticks1M = getSvgDateTicks();
     expect(ticks1M.length).toBeLessThanOrEqual(5);
     expect(ticks1M.length).toBeGreaterThanOrEqual(2);
 
@@ -549,8 +553,28 @@ describe('Custom JSON-render Components', () => {
     );
 
     expect(screen.getByText(/週期: 1Y/i)).toBeInTheDocument();
-    const ticks1Y = screen.getAllByText(/^2026\/\d{2}\/\d{2}$/);
+    const ticks1Y = getSvgDateTicks();
     expect(ticks1Y.length).toBeLessThanOrEqual(5);
+
+    // Verify top inspection readout strip updates on hover without any floating tooltip overlay
+    const strip = screen.getByTestId('macro-yield-inspection-strip');
+    expect(strip).toHaveTextContent('最新記錄');
+    const svg = document.querySelector('svg')!;
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 860,
+      bottom: 350,
+      width: 860,
+      height: 350,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    fireEvent.mouseMove(svg, { clientX: 300, clientY: 120 });
+    expect(strip).toHaveTextContent('📍 檢視');
+    fireEvent.mouseLeave(svg);
+    expect(strip).toHaveTextContent('最新記錄');
   });
 
   it('renders ChartComponent drawdown-radar-chart and verifies TradingView-style crosshair axis badges on hover', () => {
