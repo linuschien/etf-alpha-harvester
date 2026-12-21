@@ -39,6 +39,8 @@ logging:
     org.springframework.graphql: INFO
 
 app:
+  fred:
+    api-key: ${FRED_API_KEY:}
   scheduler:
     enabled: false
     market-data-sync:

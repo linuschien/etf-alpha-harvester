@@ -1,9 +1,14 @@
 package com.alphaharvester.adapter.out.external;
 
 import com.alphaharvester.domain.entity.MacroYieldSnapshot;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
@@ -13,15 +18,13 @@ import reactor.util.retry.Retry;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.*;
 
 /**
- * Public client for Federal Reserve Economic Data (FRED), St. Louis Fed.
- * Queries official, publicly available CSV graph endpoints with ZERO API KEY REQUIRED:
+ * Official client for Federal Reserve Economic Data (FRED), St. Louis Fed.
+ * Queries the official JSON observations API (requires free FRED_API_KEY):
  * - BAMLC0A0CMEY: ICE BofA US Corporate Index Effective Yield (%)
  * - DGS10: Market Yield on U.S. Treasury Securities at 10-Year Constant Maturity (%)
  * - DGS20: Market Yield on U.S. Treasury Securities at 20-Year Constant Maturity (%)
@@ -31,61 +34,89 @@ import java.util.*;
 public class FredPublicMarketDataClient {
 
     private static final Logger log = LoggerFactory.getLogger(FredPublicMarketDataClient.class);
-    private static final String FRED_CSV_BASE = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=";
+    private static final String FRED_API_BASE = "https://api.stlouisfed.org/fred/series/observations";
 
     private static final Retry RETRY_SPEC = Retry.backoff(3, Duration.ofSeconds(1))
             .maxBackoff(Duration.ofSeconds(4))
-            .filter(t -> !(t instanceof WebClientResponseException e && e.getStatusCode().is4xxClientError() && e.getStatusCode().value() != 429));
+            .filter(t -> !(t instanceof IllegalStateException)
+                    && !(t instanceof WebClientResponseException e && e.getStatusCode().is4xxClientError() && e.getStatusCode().value() != 429));
 
     private final WebClient webClient;
+    private final ObjectMapper objectMapper;
+    private final String apiKey;
 
-    public FredPublicMarketDataClient(WebClient webClient) {
+    @Autowired
+    public FredPublicMarketDataClient(WebClient webClient,
+                                      @Autowired(required = false) ObjectMapper objectMapper,
+                                      @Value("${app.fred.api-key:}") String apiKey) {
         this.webClient = webClient;
+        this.objectMapper = objectMapper != null ? objectMapper : new ObjectMapper();
+        this.apiKey = apiKey != null ? apiKey.trim() : "";
     }
 
-
     /**
-     * Fetches all observations for a given series in the given date range [startDate, endDate].
+     * Fetches all observations for a given series in the given date range [startDate, endDate]
+     * from the official FRED API JSON endpoint.
      */
     public Mono<Map<LocalDate, BigDecimal>> fetchHistoricalObservations(String seriesId, LocalDate startDate, LocalDate endDate) {
-        String url = FRED_CSV_BASE + seriesId + "&cosd=" + startDate + "&coed=" + endDate;
+        if (apiKey.isBlank()) {
+            return Mono.error(new IllegalStateException(
+                    "FRED_API_KEY is not configured; set environment variable FRED_API_KEY to fetch FRED series '" + seriesId + "'"));
+        }
+
+        String url = FRED_API_BASE
+                + "?series_id=" + seriesId
+                + "&observation_start=" + startDate
+                + "&observation_end=" + endDate
+                + "&api_key=" + apiKey
+                + "&file_type=json";
+
         return webClient.get()
                 .uri(url)
-                .header(HttpHeaders.USER_AGENT, "curl/8.5.0")
-                .header(HttpHeaders.ACCEPT, "*/*")
+                .header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                 .retrieve()
                 .bodyToMono(String.class)
-                .map(this::parseAllObservationsFromCsv)
+                .map(this::parseAllObservationsFromJson)
                 .retryWhen(RETRY_SPEC)
-                .doOnError(e -> log.error("Failed to fetch historical FRED series '{}': {}", seriesId, e.getMessage(), e));
+                .doOnError(e -> log.error("Failed to fetch historical FRED series '{}': {}", seriesId, sanitizeErrorMessage(e)));
     }
 
     /**
-     * Parses all valid observations from FRED CSV output into a sorted Map.
+     * Parses all valid observations from official FRED API JSON output into a sorted Map.
      */
-    public Map<LocalDate, BigDecimal> parseAllObservationsFromCsv(String csvContent) {
-        if (csvContent == null || csvContent.isBlank()) {
+    public Map<LocalDate, BigDecimal> parseAllObservationsFromJson(String jsonContent) {
+        if (jsonContent == null || jsonContent.isBlank()) {
             return Collections.emptyMap();
         }
         Map<LocalDate, BigDecimal> result = new TreeMap<>();
-        String[] lines = csvContent.split("\r?\n");
-        for (int i = 1; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.isEmpty()) continue;
-            String[] parts = line.split(",");
-            if (parts.length >= 2) {
-                String valStr = parts[1].trim();
-                if (!valStr.equals(".") && !valStr.isBlank()) {
-                    try {
-                        LocalDate date = LocalDate.parse(parts[0].trim());
-                        BigDecimal val = new BigDecimal(valStr).setScale(4, RoundingMode.HALF_UP);
-                        result.put(date, val);
-                    } catch (Exception ignored) {
+        try {
+            JsonNode root = objectMapper.readTree(jsonContent);
+            JsonNode observations = root.path("observations");
+            if (observations.isArray()) {
+                for (JsonNode obs : observations) {
+                    String dateStr = obs.path("date").asText("").trim();
+                    String valStr = obs.path("value").asText("").trim();
+                    if (!dateStr.isEmpty() && !valStr.isEmpty() && !valStr.equals(".")) {
+                        try {
+                            LocalDate date = LocalDate.parse(dateStr);
+                            BigDecimal val = new BigDecimal(valStr).setScale(4, RoundingMode.HALF_UP);
+                            result.put(date, val);
+                        } catch (Exception ignored) {
+                        }
                     }
                 }
             }
+        } catch (Exception e) {
+            log.error("Failed to parse FRED JSON observations: {}", e.getMessage());
         }
         return result;
+    }
+
+    private String sanitizeErrorMessage(Throwable e) {
+        if (e == null || e.getMessage() == null) {
+            return "Unknown error";
+        }
+        return e.getMessage().replaceAll("api_key=[^&\\s]+", "api_key=***");
     }
 
     /**
