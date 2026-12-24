@@ -387,8 +387,8 @@
       "children": [
         "metric-dgs10",
         "metric-dgs20",
-        "metric-t10y2y",
-        "metric-corp-yield"
+        "metric-corp-yield",
+        "metric-t10y2y"
       ]
     },
     "metric-dgs10": {

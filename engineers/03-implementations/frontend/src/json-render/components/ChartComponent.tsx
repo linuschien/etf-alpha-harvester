@@ -522,10 +522,10 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
 
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
-                <span className="text-muted-foreground">公司債</span>
-                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-emerald-600 dark:text-emerald-400">
-                  {formatYieldPct(activeItem?.usCorporateBondEffectiveYield)}
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0"></span>
+                <span className="text-muted-foreground">10年美債</span>
+                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-blue-600 dark:text-blue-400">
+                  {formatYieldPct(activeItem?.us10YearTreasuryYield)}
                 </strong>
               </span>
 
@@ -538,10 +538,10 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
               </span>
 
               <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0"></span>
-                <span className="text-muted-foreground">10年美債</span>
-                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-blue-600 dark:text-blue-400">
-                  {formatYieldPct(activeItem?.us10YearTreasuryYield)}
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                <span className="text-muted-foreground">公司債</span>
+                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                  {formatYieldPct(activeItem?.usCorporateBondEffectiveYield)}
                 </strong>
               </span>
 
