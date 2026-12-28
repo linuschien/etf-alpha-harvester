@@ -171,7 +171,8 @@ class CompositeExternalMarketDataAdapterTest {
     void shouldDelegateFetchHistoricalMacroYields() {
         MacroYieldSnapshot snap = new MacroYieldSnapshot(
                 UUID.randomUUID(), LocalDateTime.now(), new BigDecimal("5.69"),
-                new BigDecimal("4.96"), new BigDecimal("5.33"), new BigDecimal("0.25")
+                new BigDecimal("4.96"), new BigDecimal("5.33"), new BigDecimal("0.25"),
+                new BigDecimal("3.12")
         );
         LocalDate start = LocalDate.now().minusDays(30);
         LocalDate end = LocalDate.now();

@@ -29,6 +29,7 @@ import java.util.*;
  * - DGS10: Market Yield on U.S. Treasury Securities at 10-Year Constant Maturity (%)
  * - DGS20: Market Yield on U.S. Treasury Securities at 20-Year Constant Maturity (%)
  * - T10Y2Y: 10-Year Treasury Constant Maturity Minus 2-Year Treasury Constant Maturity (%)
+ * - BAMLH0A0HYM2: ICE BofA US High Yield Index Option-Adjusted Spread (%)
  */
 @Component
 public class FredPublicMarketDataClient {
@@ -120,7 +121,8 @@ public class FredPublicMarketDataClient {
     }
 
     /**
-     * Assembles aligned MacroYieldSnapshots where all four series (BAMLC0A0CMEY, DGS10, DGS20, T10Y2Y)
+     * Assembles aligned MacroYieldSnapshots where all five series
+     * (BAMLC0A0CMEY, DGS10, DGS20, T10Y2Y, BAMLH0A0HYM2)
      * are authentically present and non-null on the exact same observation date.
      * Never forward-fills or copies numbers from a previous date.
      */
@@ -128,8 +130,9 @@ public class FredPublicMarketDataClient {
             Map<LocalDate, BigDecimal> corpMap,
             Map<LocalDate, BigDecimal> y10Map,
             Map<LocalDate, BigDecimal> y20Map,
-            Map<LocalDate, BigDecimal> spreadMap) {
-        if (corpMap == null || y10Map == null || y20Map == null || spreadMap == null) {
+            Map<LocalDate, BigDecimal> spreadMap,
+            Map<LocalDate, BigDecimal> hyOasMap) {
+        if (corpMap == null || y10Map == null || y20Map == null || spreadMap == null || hyOasMap == null) {
             return Collections.emptyList();
         }
 
@@ -137,6 +140,7 @@ public class FredPublicMarketDataClient {
         commonDates.retainAll(y10Map.keySet());
         commonDates.retainAll(y20Map.keySet());
         commonDates.retainAll(spreadMap.keySet());
+        commonDates.retainAll(hyOasMap.keySet());
 
         List<MacroYieldSnapshot> snapshots = new ArrayList<>();
         for (LocalDate date : commonDates) {
@@ -144,15 +148,17 @@ public class FredPublicMarketDataClient {
             BigDecimal y10 = y10Map.get(date);
             BigDecimal y20 = y20Map.get(date);
             BigDecimal spread = spreadMap.get(date);
+            BigDecimal hyOas = hyOasMap.get(date);
 
-            if (corp != null && y10 != null && y20 != null && spread != null) {
+            if (corp != null && y10 != null && y20 != null && spread != null && hyOas != null) {
                 snapshots.add(new MacroYieldSnapshot(
                         null,
                         date.atStartOfDay(),
                         corp,
                         y10,
                         y20,
-                        spread
+                        spread,
+                        hyOas
                 ));
             }
         }
@@ -168,10 +174,11 @@ public class FredPublicMarketDataClient {
                 fetchHistoricalObservations("BAMLC0A0CMEY", startDate, endDate),
                 fetchHistoricalObservations("DGS10", startDate, endDate),
                 fetchHistoricalObservations("DGS20", startDate, endDate),
-                fetchHistoricalObservations("T10Y2Y", startDate, endDate)
+                fetchHistoricalObservations("T10Y2Y", startDate, endDate),
+                fetchHistoricalObservations("BAMLH0A0HYM2", startDate, endDate)
         ).flatMapMany(tuple -> {
             List<MacroYieldSnapshot> snapshots = assembleAlignedSnapshots(
-                    tuple.getT1(), tuple.getT2(), tuple.getT3(), tuple.getT4()
+                    tuple.getT1(), tuple.getT2(), tuple.getT3(), tuple.getT4(), tuple.getT5()
             );
             log.info("Successfully assembled {} historical MacroYieldSnapshots between {} and {}", snapshots.size(), startDate, endDate);
             return Flux.fromIterable(snapshots);

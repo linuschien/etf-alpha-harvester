@@ -554,6 +554,7 @@ public class MarketDataSyncService implements MarketDataSyncUseCase {
                     existing.setUs10YearTreasuryYield(snapshot.getUs10YearTreasuryYield());
                     existing.setUs20YearTreasuryYield(snapshot.getUs20YearTreasuryYield());
                     existing.setYieldSpread10yMinus2y(snapshot.getYieldSpread10yMinus2y());
+                    existing.setUsHighYieldOas(snapshot.getUsHighYieldOas());
                     return macroYieldRepository.save(existing);
                 })
                 .switchIfEmpty(Mono.defer(() -> macroYieldRepository.save(snapshot)));

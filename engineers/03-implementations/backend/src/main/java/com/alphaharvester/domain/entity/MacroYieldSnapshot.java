@@ -41,4 +41,7 @@ public class MacroYieldSnapshot {
 
     @Column("yield_spread_10y_minus_2y")
     private BigDecimal yieldSpread10yMinus2y;
+
+    @Column("us_high_yield_oas")
+    private BigDecimal usHighYieldOas;
 }

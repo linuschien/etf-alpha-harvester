@@ -51,7 +51,7 @@ class DataCompletenessGatekeeperServiceTest {
     void shouldPassWhenAllDataComplete() {
         LocalDateTime now = LocalDateTime.now();
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(
-                null, now, new BigDecimal("5.25"), new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("0.10")
+                null, now, new BigDecimal("5.25"), new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("0.10"), new BigDecimal("3.10")
         );
         when(macroYieldRepository.findTopByOrderByRecordDateDesc()).thenReturn(Mono.just(snapshot));
 
@@ -82,7 +82,7 @@ class DataCompletenessGatekeeperServiceTest {
     void shouldHaltWhenMacroYieldInvalid() {
         LocalDateTime now = LocalDateTime.now();
         MacroYieldSnapshot abnormalSnapshot = new MacroYieldSnapshot(
-                null, now, new BigDecimal("25.0"), new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("0.10") // 25% > 20%
+                null, now, new BigDecimal("25.0"), new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("0.10"), new BigDecimal("3.10") // 25% > 20%
         );
         when(macroYieldRepository.findTopByOrderByRecordDateDesc()).thenReturn(Mono.just(abnormalSnapshot));
         when(metadataRepository.findAll()).thenReturn(Flux.empty());
@@ -107,7 +107,7 @@ class DataCompletenessGatekeeperServiceTest {
     void shouldHaltWhenQuoteMissingOrInvalid() {
         LocalDateTime now = LocalDateTime.now();
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(
-                null, now, new BigDecimal("5.25"), new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("0.10")
+                null, now, new BigDecimal("5.25"), new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("0.10"), new BigDecimal("3.10")
         );
         when(macroYieldRepository.findTopByOrderByRecordDateDesc()).thenReturn(Mono.just(snapshot));
 

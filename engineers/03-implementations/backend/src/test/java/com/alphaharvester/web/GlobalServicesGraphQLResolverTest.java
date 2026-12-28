@@ -54,7 +54,7 @@ class GlobalServicesGraphQLResolverTest {
                 new BigDecimal("185.0"), new BigDecimal("189.0"), new BigDecimal("184.0"),
                 new BigDecimal("188.0"), 1000000L, new BigDecimal("188000000"));
         MacroYieldSnapshot snap = new MacroYieldSnapshot(id, now, new BigDecimal("5.25"),
-                new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("-0.10"));
+                new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("-0.10"), new BigDecimal("3.10"));
         GlobalAssetScore score = new GlobalAssetScore(id, id, "0050", now, CandidateAssetClass.CORE, 1,
                 new BigDecimal("94.5"), new BigDecimal("420000000000"));
         DcaPopularityRank dca = new DcaPopularityRank(id, id, "0050", 2026, 8, 1, 1280000);
@@ -175,7 +175,7 @@ class GlobalServicesGraphQLResolverTest {
                 new BigDecimal("185.0"), new BigDecimal("189.0"), new BigDecimal("184.0"),
                 new BigDecimal("188.0"), 1000000L, new BigDecimal("188000000"));
         MacroYieldSnapshot snap = new MacroYieldSnapshot(id, now, new BigDecimal("5.25"),
-                new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("-0.10"));
+                new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("-0.10"), new BigDecimal("3.10"));
         GlobalAssetScore score = new GlobalAssetScore(id, id, "0050", now, CandidateAssetClass.CORE, 1,
                 new BigDecimal("94.5"), new BigDecimal("420000000000"));
         DcaPopularityRank dca = new DcaPopularityRank(id, id, "0050", 2026, 8, 1, 1280000);

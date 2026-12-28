@@ -84,12 +84,16 @@ class FredPublicMarketDataClientTest {
         String t10y2yJson = """
                 {"observations":[{"date":"2026-09-22","value":"0.25"},{"date":"2026-09-23","value":"0.26"}]}
                 """;
+        String hyOasJson = """
+                {"observations":[{"date":"2026-09-22","value":"3.12"},{"date":"2026-09-23","value":"3.24"}]}
+                """;
 
         when(responseSpec.bodyToMono(String.class)).thenReturn(
                 Mono.just(bamlcJson),
                 Mono.just(dgs10Json),
                 Mono.just(dgs20Json),
-                Mono.just(t10y2yJson)
+                Mono.just(t10y2yJson),
+                Mono.just(hyOasJson)
         );
 
         StepVerifier.create(client.fetchHistoricalMacroYields(LocalDate.of(2026, 9, 22), LocalDate.of(2026, 9, 23)))
@@ -99,15 +103,18 @@ class FredPublicMarketDataClientTest {
                     assertThat(s1.getUs10YearTreasuryYield()).isEqualByComparingTo(new BigDecimal("4.96"));
                     assertThat(s1.getUs20YearTreasuryYield()).isEqualByComparingTo(new BigDecimal("5.33"));
                     assertThat(s1.getYieldSpread10yMinus2y()).isEqualByComparingTo(new BigDecimal("0.25"));
+                    assertThat(s1.getUsHighYieldOas()).isEqualByComparingTo(new BigDecimal("3.12"));
                 })
                 .assertNext(s2 -> {
                     assertThat(s2.getRecordDate().toLocalDate()).isEqualTo(LocalDate.of(2026, 9, 23));
                     assertThat(s2.getUsCorporateBondEffectiveYield()).isEqualByComparingTo(new BigDecimal("5.83"));
+                    assertThat(s2.getUsHighYieldOas()).isEqualByComparingTo(new BigDecimal("3.24"));
                 })
                 .verifyComplete();
 
         verify(requestHeadersUriSpec).uri(contains("api.stlouisfed.org/fred/series/observations?series_id=BAMLC0A0CMEY"));
         verify(requestHeadersUriSpec).uri(contains("series_id=T10Y2Y&observation_start=2026-09-22&observation_end=2026-09-23&api_key=test-fred-key&file_type=json"));
+        verify(requestHeadersUriSpec).uri(contains("series_id=BAMLH0A0HYM2&observation_start=2026-09-22&observation_end=2026-09-23&api_key=test-fred-key&file_type=json"));
     }
 
     @Test
@@ -123,29 +130,29 @@ class FredPublicMarketDataClientTest {
     }
 
     @Test
-    @DisplayName("Should strictly intersect series dates and not forward-fill when T10Y2Y has an extra observation")
+    @DisplayName("Should strictly intersect all five series dates and not forward-fill when any series misses a date")
     void shouldStrictlyIntersectDatesWithoutForwardFilling() {
         LocalDate d1 = LocalDate.of(2026, 9, 22);
         LocalDate d2 = LocalDate.of(2026, 9, 23);
 
-        java.util.Map<LocalDate, BigDecimal> corp = java.util.Map.of(d1, new BigDecimal("5.69"));
-        java.util.Map<LocalDate, BigDecimal> y10 = java.util.Map.of(d1, new BigDecimal("4.96"));
-        java.util.Map<LocalDate, BigDecimal> y20 = java.util.Map.of(d1, new BigDecimal("5.33"));
-        java.util.Map<LocalDate, BigDecimal> spread = java.util.Map.of(
-                d1, new BigDecimal("0.25"),
-                d2, new BigDecimal("0.28") // d2 only present in spread
-        );
+        java.util.Map<LocalDate, BigDecimal> corp = java.util.Map.of(d1, new BigDecimal("5.69"), d2, new BigDecimal("5.75"));
+        java.util.Map<LocalDate, BigDecimal> y10 = java.util.Map.of(d1, new BigDecimal("4.96"), d2, new BigDecimal("5.01"));
+        java.util.Map<LocalDate, BigDecimal> y20 = java.util.Map.of(d1, new BigDecimal("5.33"), d2, new BigDecimal("5.40"));
+        java.util.Map<LocalDate, BigDecimal> spread = java.util.Map.of(d1, new BigDecimal("0.25"), d2, new BigDecimal("0.28"));
+        java.util.Map<LocalDate, BigDecimal> hyOas = java.util.Map.of(d1, new BigDecimal("3.12")); // d2 missing in HY OAS
 
-        var snapshots = client.assembleAlignedSnapshots(corp, y10, y20, spread);
+        var snapshots = client.assembleAlignedSnapshots(corp, y10, y20, spread, hyOas);
         assertThat(snapshots).hasSize(1);
         assertThat(snapshots.get(0).getRecordDate().toLocalDate()).isEqualTo(d1);
         assertThat(snapshots.get(0).getUsCorporateBondEffectiveYield()).isEqualByComparingTo(new BigDecimal("5.69"));
         assertThat(snapshots.get(0).getYieldSpread10yMinus2y()).isEqualByComparingTo(new BigDecimal("0.25"));
+        assertThat(snapshots.get(0).getUsHighYieldOas()).isEqualByComparingTo(new BigDecimal("3.12"));
     }
 
     @Test
     @DisplayName("Should return empty list if any input map is null in assembleAlignedSnapshots")
     void shouldReturnEmptyIfAnyMapNull() {
-        assertThat(client.assembleAlignedSnapshots(null, java.util.Map.of(), java.util.Map.of(), java.util.Map.of())).isEmpty();
+        assertThat(client.assembleAlignedSnapshots(null, java.util.Map.of(), java.util.Map.of(), java.util.Map.of(), java.util.Map.of())).isEmpty();
+        assertThat(client.assembleAlignedSnapshots(java.util.Map.of(), java.util.Map.of(), java.util.Map.of(), java.util.Map.of(), null)).isEmpty();
     }
 }

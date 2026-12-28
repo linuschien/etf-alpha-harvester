@@ -147,7 +147,7 @@ class GlobalAssetQueryServiceTest {
         UUID id = UUID.randomUUID();
         LocalDateTime now = LocalDateTime.now();
         MacroYieldSnapshot snap = new MacroYieldSnapshot(id, now, new BigDecimal("5.25"),
-                new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("-0.10"));
+                new BigDecimal("4.20"), new BigDecimal("4.50"), new BigDecimal("-0.10"), new BigDecimal("3.10"));
 
         when(macroYieldRepository.findAll()).thenReturn(Flux.just(snap));
         when(macroYieldRepository.findTopByOrderByRecordDateDesc()).thenReturn(Mono.just(snap));

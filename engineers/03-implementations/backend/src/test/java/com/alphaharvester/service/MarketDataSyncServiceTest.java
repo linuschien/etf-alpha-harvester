@@ -110,7 +110,7 @@ class MarketDataSyncServiceTest {
                 new BigDecimal("188.0"), 2000000L, new BigDecimal("376000000"));
 
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(null, now, new BigDecimal("5.25"),
-                new BigDecimal("4.28"), new BigDecimal("4.58"), new BigDecimal("-0.15"));
+                new BigDecimal("4.28"), new BigDecimal("4.58"), new BigDecimal("-0.15"), new BigDecimal("3.10"));
 
         DcaPopularityRank rank50 = new DcaPopularityRank(null, null, "0050", now.getYear(), now.getMonthValue(), 1, 1280000);
         DividendAnnouncement div = new DividendAnnouncement(null, null, "00720B", now.plusDays(10), now.plusDays(30), new BigDecimal("0.48"), TaxTag.OVERSEAS_76W);
@@ -234,7 +234,7 @@ class MarketDataSyncServiceTest {
                 new BigDecimal("55.0"), 0L, BigDecimal.ZERO);
 
         MacroYieldSnapshot yieldSnapshot = new MacroYieldSnapshot(null, now, new BigDecimal("5.25"),
-                new BigDecimal("4.28"), new BigDecimal("4.58"), new BigDecimal("-0.15"));
+                new BigDecimal("4.28"), new BigDecimal("4.58"), new BigDecimal("-0.15"), new BigDecimal("3.10"));
         DcaPopularityRank dcaRank = new DcaPopularityRank(null, null, "0050", now.getYear(), now.getMonthValue(), 1, 1000);
 
         when(externalMarketDataPort.fetchEtfMasterUniverse()).thenReturn(Flux.just(asset));

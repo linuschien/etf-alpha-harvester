@@ -97,6 +97,7 @@ type MacroYieldSnapshot {
     us10YearTreasuryYield: Float!
     us20YearTreasuryYield: Float!
     yieldSpread10yMinus2y: Float!
+    usHighYieldOas: Float
 }
 
 type DataFeedWatermark {

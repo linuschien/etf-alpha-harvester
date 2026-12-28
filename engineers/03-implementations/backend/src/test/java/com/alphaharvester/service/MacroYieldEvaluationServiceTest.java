@@ -57,7 +57,8 @@ class MacroYieldEvaluationServiceTest {
                 new BigDecimal("5.45"),
                 new BigDecimal("4.20"),
                 new BigDecimal("4.50"),
-                new BigDecimal("0.10")
+                new BigDecimal("0.10"),
+                new BigDecimal("3.10")
         );
 
         MacroRegimeAssessment assessment = macroYieldEvaluationService.calculateAssessment(snapshot);
@@ -79,7 +80,8 @@ class MacroYieldEvaluationServiceTest {
                 new BigDecimal("4.25"),
                 new BigDecimal("3.80"),
                 new BigDecimal("4.10"),
-                new BigDecimal("0.20")
+                new BigDecimal("0.20"),
+                new BigDecimal("3.10")
         );
 
         MacroRegimeAssessment assessment = macroYieldEvaluationService.calculateAssessment(snapshot);
@@ -101,7 +103,8 @@ class MacroYieldEvaluationServiceTest {
                 new BigDecimal("3.20"),
                 new BigDecimal("2.80"),
                 new BigDecimal("3.00"),
-                new BigDecimal("0.30")
+                new BigDecimal("0.30"),
+                new BigDecimal("3.10")
         );
 
         MacroRegimeAssessment assessment = macroYieldEvaluationService.calculateAssessment(snapshot);
@@ -122,7 +125,8 @@ class MacroYieldEvaluationServiceTest {
                 new BigDecimal("5.25"),
                 new BigDecimal("3.80"),
                 new BigDecimal("4.10"),
-                new BigDecimal("-0.65")
+                new BigDecimal("-0.65"),
+                new BigDecimal("3.10")
         );
 
         MacroRegimeAssessment assessment = macroYieldEvaluationService.calculateAssessment(snapshot);
@@ -139,7 +143,8 @@ class MacroYieldEvaluationServiceTest {
                 new BigDecimal("5.30"),
                 new BigDecimal("4.10"),
                 new BigDecimal("4.40"),
-                new BigDecimal("0.05")
+                new BigDecimal("0.05"),
+                new BigDecimal("3.10")
         );
         when(macroYieldSnapshotRepository.findTopByOrderByRecordDateDesc()).thenReturn(Mono.just(snapshot));
         when(quoteRepository.findByTickerAndTradeDateGreaterThanEqualOrderByTradeDateDesc(any(), any()))
@@ -159,7 +164,7 @@ class MacroYieldEvaluationServiceTest {
     @DisplayName("Should detect CRISIS_LEVEL_2 when drawdown <= -30%")
     void shouldDetectCrisisLevel2OnSevereDrawdown() {
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(
-                null, LocalDateTime.now(), new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20")
+                null, LocalDateTime.now(), new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20"), new BigDecimal("3.10")
         );
         MarketDailyQuote highQuote = new MarketDailyQuote();
         highQuote.setClosePrice(new BigDecimal("100.0"));
@@ -178,7 +183,7 @@ class MacroYieldEvaluationServiceTest {
     @DisplayName("Should detect CRISIS_LEVEL_1 when drawdown <= -15% and VIX >= 30")
     void shouldDetectCrisisLevel1OnPanicAndDrawdown() {
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(
-                null, LocalDateTime.now(), new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20")
+                null, LocalDateTime.now(), new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20"), new BigDecimal("3.10")
         );
         MarketDailyQuote highQuote = new MarketDailyQuote();
         highQuote.setClosePrice(new BigDecimal("100.0"));
@@ -200,7 +205,7 @@ class MacroYieldEvaluationServiceTest {
     @DisplayName("Should detect CORRECTION when drawdown <= -10% but not meeting Level 1")
     void shouldDetectCorrectionOnModerateDrawdown() {
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(
-                null, LocalDateTime.now(), new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20")
+                null, LocalDateTime.now(), new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20"), new BigDecimal("3.10")
         );
         MarketDailyQuote highQuote = new MarketDailyQuote();
         highQuote.setClosePrice(new BigDecimal("100.0"));
@@ -232,7 +237,7 @@ class MacroYieldEvaluationServiceTest {
     void shouldPrioritizeTwiiOver0050InEvaluateCurrentRegime() {
         LocalDateTime now = LocalDateTime.now();
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(
-                null, now, new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20")
+                null, now, new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20"), new BigDecimal("3.10")
         );
 
         MarketDailyQuote twiiQuote = new MarketDailyQuote();
@@ -262,7 +267,7 @@ class MacroYieldEvaluationServiceTest {
     void shouldFallbackTo0050AndAdjustSplitsToPreventFalseCrisis() {
         LocalDateTime now = LocalDateTime.now();
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(
-                null, now, new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20")
+                null, now, new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20"), new BigDecimal("3.10")
         );
 
         // Post-split 0050 quote at 50.0 TWD
@@ -307,7 +312,7 @@ class MacroYieldEvaluationServiceTest {
     void shouldExcludeQuotesOlderThan365CalendarDaysInTaiexDrawdown() {
         LocalDateTime now = LocalDateTime.now();
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(
-                null, now, new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20")
+                null, now, new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20"), new BigDecimal("3.10")
         );
 
         // Current TWII quote at 20,000
@@ -357,7 +362,7 @@ class MacroYieldEvaluationServiceTest {
         LocalDateTime exactlyOneYearAgo = LocalDateTime.of(2023, 3, 1, 13, 30, 0);
 
         MacroYieldSnapshot snapshot = new MacroYieldSnapshot(
-                null, leapYearNow, new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20")
+                null, leapYearNow, new BigDecimal("4.50"), new BigDecimal("3.80"), new BigDecimal("4.10"), new BigDecimal("0.20"), new BigDecimal("3.10")
         );
 
         MarketDailyQuote currentQuote = new MarketDailyQuote();
