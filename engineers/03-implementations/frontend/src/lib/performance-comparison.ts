@@ -7,16 +7,16 @@ export const DEFAULT_COMPARE_WINDOW: CompareTimeWindow = '6M';
 export const MAX_COMPARE_ASSETS = 10;
 
 export const COMPARE_COLOR_PALETTE: readonly string[] = [
-  '#2563eb', // Blue
-  '#9333ea', // Purple
-  '#ea580c', // Orange
-  '#059669', // Emerald
-  '#e11d48', // Rose
-  '#0891b2', // Cyan
-  '#4f46e5', // Indigo
-  '#d97706', // Amber
-  '#db2777', // Pink
-  '#0d9488', // Teal
+  '#2563eb', // 藍 Blue
+  '#dc2626', // 紅 Red
+  '#16a34a', // 綠 Green
+  '#eab308', // 黃 Yellow
+  '#18181b', // 黑 Black
+  '#7c2d12', // 棕 Brown
+  '#9333ea', // 紫 Purple
+  '#f97316', // 橙 Orange
+  '#94a3b8', // 銀 Silver
+  '#9a7b2c', // 金 Gold
 ] as const;
 
 export interface GlobalAssetOption {
