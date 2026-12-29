@@ -12,11 +12,13 @@ export interface MacroYieldSnapshot {
   us10YearTreasuryYield: number;
   us20YearTreasuryYield: number;
   yieldSpread10yMinus2y: number;
+  usHighYieldOas?: number | null;
   // Compatibility getters
   dgs10?: number;
   dgs20?: number;
   t10y2ySpread?: number;
   bamlc0a0cmeyCorpYield?: number;
+  bamlh0a0hym2HyOas?: number | null;
   snapshotDate?: string;
   [key: string]: unknown;
 }
@@ -40,6 +42,7 @@ export function useGetLatestMacroYieldSnapshot(options?: { enabled?: boolean }) 
               us10YearTreasuryYield
               us20YearTreasuryYield
               yieldSpread10yMinus2y
+              usHighYieldOas
             }
           }`
         )
@@ -53,6 +56,7 @@ export function useGetLatestMacroYieldSnapshot(options?: { enabled?: boolean }) 
             dgs20: raw.us20YearTreasuryYield,
             t10y2ySpread: raw.yieldSpread10yMinus2y,
             bamlc0a0cmeyCorpYield: raw.usCorporateBondEffectiveYield,
+            bamlh0a0hym2HyOas: raw.usHighYieldOas ?? null,
           } as MacroYieldSnapshot;
         }),
   });

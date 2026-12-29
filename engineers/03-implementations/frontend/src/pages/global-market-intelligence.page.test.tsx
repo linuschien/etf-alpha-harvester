@@ -249,16 +249,17 @@ describe('GlobalMarketIntelligencePage', () => {
     expect(screen.getByText(/建議股票配置/i)).toBeInTheDocument();
     expect(screen.getByText(/建議防禦債券配置/i)).toBeInTheDocument();
 
-    // Verify 4 yield metric cards are rendered
+    // Verify 5 yield metric cards are rendered
     expect(screen.getByText(/10Y 美國公債殖利率 \(DGS10\)/i)).toBeInTheDocument();
     expect(screen.getByText(/20Y 美國公債殖利率 \(DGS20\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/10Y-2Y 殖利率利差 \(T10Y2Y\)/i)).toBeInTheDocument();
     expect(screen.getByText(/ICE BofA 企業債殖利率 \(BAMLC0A0CMEY\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/高收益債信用利差 \(BAMLH0A0HYM2\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/10Y-2Y 殖利率利差 \(T10Y2Y\)/i)).toBeInTheDocument();
 
     // Verify dates on cards
     await waitFor(() => {
       const dateElements = screen.getAllByText(/交易日: 2026-09-30/i);
-      expect(dateElements.length).toBeGreaterThanOrEqual(4);
+      expect(dateElements.length).toBeGreaterThanOrEqual(5);
     });
   });
 

@@ -14,6 +14,7 @@ export interface MacroYieldSnapshotItem {
   us10YearTreasuryYield: number;
   us20YearTreasuryYield: number;
   yieldSpread10yMinus2y: number;
+  usHighYieldOas?: number | null;
   [key: string]: unknown;
 }
 
@@ -51,6 +52,7 @@ export function useListMacroYieldSnapshots(
               us10YearTreasuryYield
               us20YearTreasuryYield
               yieldSpread10yMinus2y
+              usHighYieldOas
             }
           }`,
           { filter: queryFilter }

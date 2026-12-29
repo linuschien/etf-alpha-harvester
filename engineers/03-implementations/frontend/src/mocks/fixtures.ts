@@ -374,6 +374,7 @@ export const mockMacroYieldSnapshot = {
   us10YearTreasuryYield: 5.26,
   us20YearTreasuryYield: 5.64,
   yieldSpread10yMinus2y: 0.41,
+  usHighYieldOas: 3.12,
   // Compatibility getters
   dgs10: 5.26,
   dgs20: 5.64,
@@ -381,6 +382,7 @@ export const mockMacroYieldSnapshot = {
   dgs2: 4.85,
   t10y2ySpread: 0.41,
   bamlc0a0cmeyCorpYield: 5.97,
+  bamlh0a0hym2HyOas: 3.12,
   snapshotDate: '2026-09-30',
 };
 

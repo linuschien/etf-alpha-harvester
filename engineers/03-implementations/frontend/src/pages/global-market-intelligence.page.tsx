@@ -227,11 +227,17 @@ function PageContent({ initialPerspectiveMode }: PageProps) {
       if (macroYield.usCorporateBondEffectiveYield !== undefined && macroYield.usCorporateBondEffectiveYield !== null) {
         store.set('/metrics/metric-corp-yield', `${macroYield.usCorporateBondEffectiveYield}%`);
       }
+      if (macroYield.usHighYieldOas !== undefined && macroYield.usHighYieldOas !== null) {
+        store.set('/metrics/metric-hy-oas', `${macroYield.usHighYieldOas}%`);
+      } else {
+        store.set('/metrics/metric-hy-oas', '--');
+      }
       if (yieldDate) {
         store.set('/metrics/metric-dgs10-date', yieldDate);
         store.set('/metrics/metric-dgs20-date', yieldDate);
-        store.set('/metrics/metric-t10y2y-date', yieldDate);
         store.set('/metrics/metric-corp-yield-date', yieldDate);
+        store.set('/metrics/metric-hy-oas-date', yieldDate);
+        store.set('/metrics/metric-t10y2y-date', yieldDate);
       }
     }
 
@@ -739,8 +745,9 @@ const defaultStore = createStateStore({
     'metric-move-date': '',
     'metric-dgs10': '--',
     'metric-dgs20': '--',
-    'metric-t10y2y': '--',
     'metric-corp-yield': '--',
+    'metric-hy-oas': '--',
+    'metric-t10y2y': '--',
     'metric-macro-regime': '--',
   },
 });
