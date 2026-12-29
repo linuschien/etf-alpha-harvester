@@ -502,7 +502,7 @@
       "type": "Chart",
       "props": {
         "id": "macro-yield-chart",
-        "label": "宏觀利率與利差整合走勢圖 (含 5.0% 蓄水線 / 3.5% 收割線 / 0.0% 倒掛線)",
+        "label": "宏觀利率與利差整合走勢圖",
         "data_ref": "getLatestMacroYieldSnapshot"
       },
       "children": []

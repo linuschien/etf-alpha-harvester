@@ -297,16 +297,18 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
     );
   }
 
-  // 2. Macro Yield Curves Chart (Stacked Dual-Panel: Yields + 10Y-2Y Spread Sub-panel)
+  // 2. Macro Yield Curves Chart (Stacked 3-Panel: Yields + High Yield OAS + 10Y-2Y Spread)
   if (id.includes('macro-yield-chart')) {
     const width = chartWidth || 860;
-    const height = 350;
+    const height = 470;
     const paddingLeft = 50;
     const paddingRight = 95;
     const topPanelTop = 20;
-    const topPanelBottom = 215;
-    const bottomPanelTop = 242;
-    const bottomPanelBottom = 315;
+    const topPanelBottom = 195;
+    const midPanelTop = 228;
+    const midPanelBottom = 338;
+    const bottomPanelTop = 372;
+    const bottomPanelBottom = 440;
     const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '_');
 
     const yieldHistory: any[] = store?.get?.('/data/listMacroYieldSnapshots') || [];
@@ -318,17 +320,38 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
       return (
         <div className="w-full rounded-xl border border-border bg-card p-6 shadow-sm space-y-4 animate-pulse">
           <div className="text-base font-semibold tracking-tight text-foreground">{label}</div>
-          <div className="h-80 w-full bg-muted/20 rounded flex items-center justify-center text-xs text-muted-foreground">
+          <div className="h-[460px] w-full bg-muted/20 rounded flex items-center justify-center text-xs text-muted-foreground">
             宏觀殖利率時間序列載入中...
           </div>
         </div>
       );
     }
 
-    // Sort yields ascending by recordDate
-    const sortedYields = [...yieldHistory].sort((a: any, b: any) =>
+    // Sort yields ascending by recordDate and precompute HY OAS 20MA on full history
+    const sortedYieldsRaw = [...yieldHistory].sort((a: any, b: any) =>
       String(a.recordDate || '').localeCompare(String(b.recordDate || ''))
     );
+    const hyWindowBuf: number[] = [];
+    let hyWindowSum = 0;
+    const sortedYields = sortedYieldsRaw.map((s: any) => {
+      const rawHy = s.usHighYieldOas;
+      const hyVal =
+        rawHy !== null && rawHy !== undefined && rawHy !== '' && Number.isFinite(Number(rawHy))
+          ? Number(rawHy)
+          : NaN;
+      let hyOasMa20 = NaN;
+      if (Number.isFinite(hyVal)) {
+        hyWindowBuf.push(hyVal);
+        hyWindowSum += hyVal;
+        if (hyWindowBuf.length > 20) {
+          hyWindowSum -= hyWindowBuf.shift()!;
+        }
+        if (hyWindowBuf.length === 20) {
+          hyOasMa20 = hyWindowSum / 20;
+        }
+      }
+      return { ...s, _hyOasVal: hyVal, _hyOasMa20: hyOasMa20 };
+    });
 
     // Filter by selected window (1M, 3M, 6M, 1Y, MAX)
     let windowYields = sortedYields;
@@ -372,16 +395,19 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
     const us10Y = windowYields.map((s: any) => Number(s.us10YearTreasuryYield));
     const us20Y = windowYields.map((s: any) => Number(s.us20YearTreasuryYield));
     const corpYield = windowYields.map((s: any) => Number(s.usCorporateBondEffectiveYield));
+    const hyOas = windowYields.map((s: any) => s._hyOasVal as number);
+    const hyOasMa20 = windowYields.map((s: any) => s._hyOasMa20 as number);
     const spread10y2y = windowYields.map((s: any) => Number(s.yieldSpread10yMinus2y));
 
     const activeIndex =
       hoverIndex !== null && hoverIndex >= 0 && hoverIndex < pointsCount
         ? hoverIndex
         : null;
+    const latestWindowItem = windowYields[windowYields.length - 1];
     const activeItem =
       activeIndex !== null
         ? windowYields[activeIndex]
-        : (latestSnapshot || windowYields[windowYields.length - 1]);
+        : (latestSnapshot ? { ...latestWindowItem, ...latestSnapshot } : latestWindowItem);
     const activeDate = activeItem?.recordDate
       ? String(activeItem.recordDate).slice(0, 10).replace(/-/g, '/')
       : '--';
@@ -392,6 +418,15 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
       const n = Number(val);
       return Number.isFinite(n) ? `${n.toFixed(2)}%` : '--';
     };
+    const activeHyRaw = activeItem?.usHighYieldOas;
+    const activeHyNum =
+      activeHyRaw !== null && activeHyRaw !== undefined && activeHyRaw !== '' && Number.isFinite(Number(activeHyRaw))
+        ? Number(activeHyRaw)
+        : null;
+    const isHyStress = activeHyNum !== null && activeHyNum >= 4.0;
+    const activeHyMa20 =
+      activeIndex !== null ? hyOasMa20[activeIndex] : hyOasMa20[hyOasMa20.length - 1];
+
     const activeSpreadRaw = activeItem?.yieldSpread10yMinus2y;
     const activeSpreadNum =
       activeSpreadRaw !== null && activeSpreadRaw !== undefined && activeSpreadRaw !== '' && Number.isFinite(Number(activeSpreadRaw))
@@ -423,6 +458,26 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
       yieldTicks.push(t / 10);
     }
 
+    // Dynamic Y-axis for Middle Panel (High Yield OAS, always enclosing 2.8% & 4.0% reference lines)
+    const validHy = hyOas.filter((v) => Number.isFinite(v));
+    const hasHyData = validHy.length > 0;
+    const rawHyMin = hasHyData ? Math.min(...validHy, 2.8) : 2.5;
+    const rawHyMax = hasHyData ? Math.max(...validHy, 4.0) : 4.5;
+    const hyMinY = Math.floor((rawHyMin - 0.2) * 2) / 2;
+    let hyMaxY = Math.ceil((rawHyMax + 0.2) * 2) / 2;
+    if (hyMaxY - hyMinY < 1.5) {
+      hyMaxY = hyMinY + 1.5;
+    }
+    const hyStep = hyMaxY - hyMinY > 3.5 ? 1.0 : 0.5;
+    const hyTicks: number[] = [];
+    for (
+      let t = Math.round(hyMinY * 10);
+      t <= Math.round(hyMaxY * 10);
+      t += Math.round(hyStep * 10)
+    ) {
+      hyTicks.push(t / 10);
+    }
+
     // Dynamic Y-axis for Lower Panel (10Y-2Y Spread, always enclosing 0.0% inversion baseline)
     const validSpreads = spread10y2y.filter((v) => Number.isFinite(v));
     const rawSpreadMin = validSpreads.length > 0 ? Math.min(...validSpreads, 0) : -0.5;
@@ -442,17 +497,44 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
 
     const scaleYieldY = (v: number) =>
       topPanelTop + ((yieldMaxY - v) / (yieldMaxY - yieldMinY)) * (topPanelBottom - topPanelTop);
+    const scaleHyY = (v: number) =>
+      midPanelTop + ((hyMaxY - v) / (hyMaxY - hyMinY)) * (midPanelBottom - midPanelTop);
     const scaleSpreadY = (v: number) =>
       bottomPanelTop + ((spreadMaxY - v) / (spreadMaxY - spreadMinY)) * (bottomPanelBottom - bottomPanelTop);
     const scaleX = (idx: number) =>
       paddingLeft + (idx / Math.max(1, pointsCount - 1)) * (width - paddingLeft - paddingRight);
 
-    const makePathWith = (arr: number[], yFn: (v: number) => number) =>
-      arr.reduce(
-        (acc, v, idx) =>
-          isNaN(v) ? acc : `${acc} ${acc === '' ? 'M' : 'L'} ${scaleX(idx)} ${yFn(v)}`,
-        ''
-      );
+    const makePathWith = (arr: number[], yFn: (v: number) => number) => {
+      let path = '';
+      let penDown = false;
+      for (let idx = 0; idx < arr.length; idx++) {
+        const v = arr[idx];
+        if (!Number.isFinite(v)) {
+          penDown = false;
+          continue;
+        }
+        path += `${penDown ? ' L' : (path ? ' M' : 'M')} ${scaleX(idx)} ${yFn(v)}`;
+        penDown = true;
+      }
+      return path;
+    };
+
+    const hyLinePath = makePathWith(hyOas, scaleHyY);
+    const hyMa20Path = makePathWith(hyOasMa20, scaleHyY);
+    const hyAlertY = scaleHyY(4.0);
+    const hyComplacencyY = scaleHyY(2.8);
+    const firstHyIdx = hyOas.findIndex((v) => Number.isFinite(v));
+    let lastHyIdx = -1;
+    for (let i = hyOas.length - 1; i >= 0; i--) {
+      if (Number.isFinite(hyOas[i])) {
+        lastHyIdx = i;
+        break;
+      }
+    }
+    const hyAlertAreaPath =
+      hyLinePath && firstHyIdx >= 0 && lastHyIdx > firstHyIdx
+        ? `${hyLinePath} L ${scaleX(lastHyIdx)} ${hyAlertY} L ${scaleX(firstHyIdx)} ${hyAlertY} Z`
+        : '';
 
     const spreadLinePath = makePathWith(spread10y2y, scaleSpreadY);
     const spreadZeroY = scaleSpreadY(0);
@@ -496,7 +578,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
             </div>
           </div>
 
-          {/* Interactive Inspection Readout Strip (Unified Legend + Live Values, Zero Chart Obstruction) */}
+          {/* Interactive Inspection Readout Strip (Aligned 1-to-1 with 5 Metric Cards, Zero Chart Obstruction) */}
           <div
             data-testid="macro-yield-inspection-strip"
             className={`min-h-[40px] flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2 rounded-lg border transition-colors ${
@@ -520,11 +602,11 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0"></span>
                 <span className="text-muted-foreground">10年美債</span>
-                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-blue-600 dark:text-blue-400">
+                <strong className="inline-block min-w-[50px] text-right font-mono tabular-nums text-sm font-bold text-blue-600 dark:text-blue-400">
                   {formatYieldPct(activeItem?.us10YearTreasuryYield)}
                 </strong>
               </span>
@@ -532,7 +614,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0"></span>
                 <span className="text-muted-foreground">20年美債</span>
-                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-purple-600 dark:text-purple-400">
+                <strong className="inline-block min-w-[50px] text-right font-mono tabular-nums text-sm font-bold text-purple-600 dark:text-purple-400">
                   {formatYieldPct(activeItem?.us20YearTreasuryYield)}
                 </strong>
               </span>
@@ -540,9 +622,32 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
                 <span className="text-muted-foreground">公司債</span>
-                <strong className="inline-block min-w-[52px] text-right font-mono tabular-nums text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                <strong className="inline-block min-w-[50px] text-right font-mono tabular-nums text-sm font-bold text-emerald-600 dark:text-emerald-400">
                   {formatYieldPct(activeItem?.usCorporateBondEffectiveYield)}
                 </strong>
+              </span>
+
+              <span className="flex items-center gap-1.5">
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                    isHyStress ? 'bg-red-500' : 'bg-rose-500'
+                  }`}
+                ></span>
+                <span className="text-muted-foreground">高收益債利差</span>
+                <strong
+                  className={`inline-block min-w-[50px] text-right font-mono tabular-nums text-sm font-bold ${
+                    isHyStress
+                      ? 'text-red-500'
+                      : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  {formatYieldPct(activeHyRaw)}
+                </strong>
+                {Number.isFinite(activeHyMa20) && (
+                  <span className="font-mono tabular-nums text-[11px] text-muted-foreground">
+                    (20MA {activeHyMa20.toFixed(2)}%)
+                  </span>
+                )}
               </span>
 
               <span className="flex items-center gap-1.5">
@@ -553,7 +658,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
                 ></span>
                 <span className="text-muted-foreground">10Y-2Y利差</span>
                 <strong
-                  className={`inline-block min-w-[58px] text-right font-mono tabular-nums text-sm font-bold ${
+                  className={`inline-block min-w-[56px] text-right font-mono tabular-nums text-sm font-bold ${
                     isSpreadInverted
                       ? 'text-red-500'
                       : 'text-amber-600 dark:text-amber-400'
@@ -569,7 +674,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
         <svg
           viewBox={`0 0 ${width} ${height}`}
           preserveAspectRatio="none"
-          className="w-full h-80 overflow-visible cursor-crosshair select-none"
+          className="w-full h-[460px] overflow-visible cursor-crosshair select-none"
           onMouseMove={(e) => {
             const svg = e.currentTarget;
             const chartAreaWidth = width - paddingLeft - paddingRight;
@@ -605,6 +710,22 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
           onMouseLeave={() => setHoverIndex(null)}
         >
           <defs>
+            <clipPath id={`macro-hy-alert-${safeId}`}>
+              <rect
+                x={paddingLeft}
+                y={midPanelTop}
+                width={plotWidth}
+                height={Math.max(0, hyAlertY - midPanelTop)}
+              />
+            </clipPath>
+            <clipPath id={`macro-hy-normal-${safeId}`}>
+              <rect
+                x={paddingLeft}
+                y={hyAlertY}
+                width={plotWidth}
+                height={Math.max(0, midPanelBottom - hyAlertY)}
+              />
+            </clipPath>
             <clipPath id={`macro-spread-pos-${safeId}`}>
               <rect
                 x={paddingLeft}
@@ -678,18 +799,142 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
           <path d={makePathWith(us20Y, scaleYieldY)} fill="none" stroke="#8b5cf6" strokeWidth="2.5" />
           <path d={makePathWith(us10Y, scaleYieldY)} fill="none" stroke="#3b82f6" strokeWidth="2.5" />
 
-          {/* ── Divider & Lower Sub-panel Header: 10Y-2Y Spread ── */}
+          {/* ── Divider & Middle Sub-panel Header: High Yield OAS (BAMLH0A0HYM2) ── */}
           <line
             x1={paddingLeft}
-            y1={bottomPanelTop - 12}
+            y1={midPanelTop - 16}
             x2={width - paddingRight}
-            y2={bottomPanelTop - 12}
+            y2={midPanelTop - 16}
             stroke="currentColor"
             strokeOpacity="0.15"
           />
           <text
             x={paddingLeft}
-            y={bottomPanelTop - 2}
+            y={midPanelTop - 4}
+            className="text-[10px] font-medium fill-muted-foreground"
+          >
+            高收益債利差 (HY OAS) · 虛線 20MA
+          </text>
+
+          {/* Middle Panel Dynamic Y-Axis & Grid */}
+          {hyTicks.map((tick) => (
+            <g key={`hy-tick-${tick}`}>
+              <line
+                x1={paddingLeft}
+                y1={scaleHyY(tick)}
+                x2={width - paddingRight}
+                y2={scaleHyY(tick)}
+                stroke="currentColor"
+                strokeOpacity="0.08"
+              />
+              <text
+                x={paddingLeft - 8}
+                y={scaleHyY(tick) + 3}
+                textAnchor="end"
+                className="text-[10px] font-mono fill-muted-foreground"
+              >
+                {tick.toFixed(1)}%
+              </text>
+            </g>
+          ))}
+
+          {/* Middle Panel Reference Lines: 4.0% Alert & 2.8% Complacency */}
+          <line
+            x1={paddingLeft}
+            y1={hyAlertY}
+            x2={width - paddingRight}
+            y2={hyAlertY}
+            stroke="#ef4444"
+            strokeDasharray="4 4"
+            strokeWidth="1.2"
+          />
+          <text x={width - paddingRight + 5} y={hyAlertY + 3} className="text-[10px] fill-red-500 font-semibold">
+            4.0% 警戒線
+          </text>
+
+          <line
+            x1={paddingLeft}
+            y1={hyComplacencyY}
+            x2={width - paddingRight}
+            y2={hyComplacencyY}
+            stroke="#f59e0b"
+            strokeDasharray="4 4"
+            strokeWidth="1.2"
+          />
+          <text x={width - paddingRight + 5} y={hyComplacencyY + 3} className="text-[10px] fill-amber-500 font-semibold">
+            2.8% 自滿線
+          </text>
+
+          {/* Middle Panel Alert Fill (>= 4.0%), Main HY OAS Line & 20MA Dashed Line */}
+          {hyAlertAreaPath && (
+            <path
+              d={hyAlertAreaPath}
+              fill="#ef4444"
+              fillOpacity="0.20"
+              clipPath={`url(#macro-hy-alert-${safeId})`}
+            />
+          )}
+          {hyMa20Path && (
+            <path
+              d={hyMa20Path}
+              fill="none"
+              stroke="#64748b"
+              strokeWidth="1.5"
+              strokeDasharray="4 3"
+              strokeOpacity="0.85"
+            />
+          )}
+          {hyLinePath && (
+            <>
+              <path
+                d={hyLinePath}
+                fill="none"
+                stroke="#f43f5e"
+                strokeWidth="2.2"
+                clipPath={`url(#macro-hy-normal-${safeId})`}
+              />
+              <path
+                d={hyLinePath}
+                fill="none"
+                stroke="#ef4444"
+                strokeWidth="2.4"
+                clipPath={`url(#macro-hy-alert-${safeId})`}
+              />
+            </>
+          )}
+          {validHy.length === 1 && firstHyIdx >= 0 && (
+            <circle
+              cx={scaleX(firstHyIdx)}
+              cy={scaleHyY(hyOas[firstHyIdx])}
+              r="3.5"
+              fill={hyOas[firstHyIdx] >= 4.0 ? '#ef4444' : '#f43f5e'}
+              stroke="#fff"
+              strokeWidth="1.5"
+            />
+          )}
+          {!hasHyData && (
+            <text
+              x={paddingLeft + plotWidth / 2}
+              y={(midPanelTop + midPanelBottom) / 2 + 3}
+              textAnchor="middle"
+              className="text-[11px] fill-muted-foreground"
+            >
+              高收益債利差尚待同步回補
+            </text>
+          )}
+
+          {/* ── Divider & Lower Sub-panel Header: 10Y-2Y Spread ── */}
+          <line
+            x1={paddingLeft}
+            y1={bottomPanelTop - 16}
+            x2={width - paddingRight}
+            y2={bottomPanelTop - 16}
+            stroke="currentColor"
+            strokeOpacity="0.15"
+          />
+          <text
+            x={paddingLeft}
+            y={bottomPanelTop - 4}
             className="text-[10px] font-medium fill-muted-foreground"
           >
             10Y-2Y 利差
@@ -794,7 +1039,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
             );
           })}
 
-          {/* Shared Interactive Hover Crosshair and Dots across both panels */}
+          {/* Shared Interactive Hover Crosshair and Dots across all 3 panels */}
           {isHovering && activeIndex !== null && (
             <g>
               <line
@@ -814,6 +1059,16 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
               )}
               {Number.isFinite(us10Y[activeIndex]) && (
                 <circle cx={scaleX(activeIndex)} cy={scaleYieldY(us10Y[activeIndex])} r="4" fill="#3b82f6" stroke="#fff" strokeWidth="2" />
+              )}
+              {Number.isFinite(hyOas[activeIndex]) && (
+                <circle
+                  cx={scaleX(activeIndex)}
+                  cy={scaleHyY(hyOas[activeIndex])}
+                  r="4"
+                  fill={hyOas[activeIndex] >= 4.0 ? '#ef4444' : '#f43f5e'}
+                  stroke="#fff"
+                  strokeWidth="2"
+                />
               )}
               {Number.isFinite(spread10y2y[activeIndex]) && (
                 <circle

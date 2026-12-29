@@ -506,6 +506,7 @@ describe('Custom JSON-render Components', () => {
         us10YearTreasuryYield: 3.8 + (i % 5) * 0.1,
         us20YearTreasuryYield: 4.1 + (i % 4) * 0.1,
         usCorporateBondEffectiveYield: 5.2 + (i % 3) * 0.1,
+        usHighYieldOas: 3.1 + (i % 6) * 0.2,
         yieldSpread10yMinus2y: 0.2 + (i % 4) * 0.05,
       };
     });
@@ -529,11 +530,12 @@ describe('Custom JSON-render Components', () => {
     // Verify 1M window badge
     expect(screen.getByText(/週期: 1M/i)).toBeInTheDocument();
 
-    // Verify stacked dual-panel layout: upper dynamic yield axis (3.0%~6.0%) & lower 10Y-2Y spread sub-panel
+    // Verify stacked 3-panel layout: upper yield axis, middle HY OAS (4.0%/2.8% + 20MA), lower 10Y-2Y spread
     expect(screen.getByText('5.0% 蓄水線')).toBeInTheDocument();
     expect(screen.getByText('3.5% 收割線')).toBeInTheDocument();
+    expect(screen.getByText('4.0% 警戒線')).toBeInTheDocument();
+    expect(screen.getByText('2.8% 自滿線')).toBeInTheDocument();
     expect(screen.getByText('0.0% 倒掛線')).toBeInTheDocument();
-    expect(screen.queryByText('2.0%')).not.toBeInTheDocument();
 
     // Verify X-axis ticks inside SVG: should NOT be 60 labels, but at most 5 unique ticks!
     const getSvgDateTicks = () =>
@@ -556,17 +558,19 @@ describe('Custom JSON-render Components', () => {
     const ticks1Y = getSvgDateTicks();
     expect(ticks1Y.length).toBeLessThanOrEqual(5);
 
-    // Verify top inspection readout strip updates on hover without any floating tooltip overlay
+    // Verify top inspection readout strip updates on hover and shows HY OAS + 20MA in aligned order
     const strip = screen.getByTestId('macro-yield-inspection-strip');
     expect(strip).toHaveTextContent('最新記錄');
+    expect(strip).toHaveTextContent('高收益債利差');
+    expect(strip).toHaveTextContent('20MA');
     const svg = document.querySelector('svg')!;
     vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
       left: 0,
       top: 0,
       right: 860,
-      bottom: 350,
+      bottom: 470,
       width: 860,
-      height: 350,
+      height: 470,
       x: 0,
       y: 0,
       toJSON: () => {},
