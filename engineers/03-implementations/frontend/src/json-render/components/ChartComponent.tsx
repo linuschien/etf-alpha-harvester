@@ -403,11 +403,10 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
       hoverIndex !== null && hoverIndex >= 0 && hoverIndex < pointsCount
         ? hoverIndex
         : null;
-    const latestWindowItem = windowYields[windowYields.length - 1];
     const activeItem =
       activeIndex !== null
         ? windowYields[activeIndex]
-        : (latestSnapshot ? { ...latestWindowItem, ...latestSnapshot } : latestWindowItem);
+        : (latestSnapshot || windowYields[windowYields.length - 1]);
     const activeDate = activeItem?.recordDate
       ? String(activeItem.recordDate).slice(0, 10).replace(/-/g, '/')
       : '--';
@@ -630,7 +629,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
               <span className="flex items-center gap-1.5">
                 <span
                   className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                    isHyStress ? 'bg-red-500' : 'bg-rose-500'
+                    isHyStress ? 'bg-red-500' : 'bg-cyan-500'
                   }`}
                 ></span>
                 <span className="text-muted-foreground">高收益債利差</span>
@@ -638,7 +637,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
                   className={`inline-block min-w-[50px] text-right font-mono tabular-nums text-sm font-bold ${
                     isHyStress
                       ? 'text-red-500'
-                      : 'text-rose-600 dark:text-rose-400'
+                      : 'text-cyan-600 dark:text-cyan-400'
                   }`}
                 >
                   {formatYieldPct(activeHyRaw)}
@@ -889,7 +888,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
               <path
                 d={hyLinePath}
                 fill="none"
-                stroke="#f43f5e"
+                stroke="#06b6d4"
                 strokeWidth="2.2"
                 clipPath={`url(#macro-hy-normal-${safeId})`}
               />
@@ -907,7 +906,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
               cx={scaleX(firstHyIdx)}
               cy={scaleHyY(hyOas[firstHyIdx])}
               r="3.5"
-              fill={hyOas[firstHyIdx] >= 4.0 ? '#ef4444' : '#f43f5e'}
+              fill={hyOas[firstHyIdx] >= 4.0 ? '#ef4444' : '#06b6d4'}
               stroke="#fff"
               strokeWidth="1.5"
             />
@@ -1065,7 +1064,7 @@ export default function ChartComponent({ element, props: directProps }: ChartPro
                   cx={scaleX(activeIndex)}
                   cy={scaleHyY(hyOas[activeIndex])}
                   r="4"
-                  fill={hyOas[activeIndex] >= 4.0 ? '#ef4444' : '#f43f5e'}
+                  fill={hyOas[activeIndex] >= 4.0 ? '#ef4444' : '#06b6d4'}
                   stroke="#fff"
                   strokeWidth="2"
                 />

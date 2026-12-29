@@ -4,7 +4,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
-import { getRollingDateRange } from '@/lib/date-utils';
+import { getRecentDaysRange } from '@/lib/date-utils';
 
 // ── Response Type ──────────────────────────────────────────────────────────
 export interface MacroYieldSnapshotItem {
@@ -32,7 +32,8 @@ export function useListMacroYieldSnapshots(
   },
   options?: { enabled?: boolean }
 ) {
-  const defaultRange = getRollingDateRange(1);
+  // Fetch ~13 months (400 calendar days) so 1Y view has full 20MA from its first displayed day
+  const defaultRange = getRecentDaysRange(400);
   const queryFilter = {
     startDate: filter?.startDate ?? defaultRange.startDate,
     endDate: filter?.endDate ?? defaultRange.endDate,
